@@ -1,6 +1,5 @@
 // Copyright 2018 Stephan Tolksdorf
 
-import STULabel.MainScreenProperties
 import STULabel.Unsafe
 import STULabelSwift
 
@@ -120,69 +119,48 @@ private let truncationModes: [(String, STULastLineTruncationMode)] = [
 
 private func addAttributes(
   _ string: NSMutableAttributedString, _ locale: CFLocale,
-  _ ranges: RandomTextRanges,
+  _ ranges: RandomTextRanges, seed: Int32,
   _ attributes: (NSAttributedString, NSRange) -> Attributes
 ) {
-  func addWordRanges(
-    _ p0: Double, _ p1: Double,
-    _ attributes: (NSAttributedString, NSRange) -> Attributes
-  ) {
+  func addWordRanges(_ p0: Double, _ p1: Double) {
     for r in randomWordRanges(string.string as CFString, locale, p0, p1) {
       string.addAttributes(attributes(string, r), range: r)
     }
   }
 
-  func addCharacterRanges(
-    _ p0: Double, _ p1: Double,
-    _ attributes: (NSAttributedString, NSRange) -> Attributes
-  ) {
+  func addCharacterRanges(_ p0: Double, _ p1: Double) {
     for r in randomCharacterRanges(string.string, p0, p1) {
       string.addAttributes(attributes(string, r), range: r)
     }
   }
 
-  func switchToB() -> Int32 {
-    let state = randState()
-    seedRand((~state &+ 123_456_789) & 0x7fff_ffff)
-    return state
+  seedRand(seed)
+  switch ranges {
+  case .someWordsB, .manyWordsB, .someCharactersB, .manyCharactersB:
+    seedRand((~randState() &+ 123_456_789) & 0x7fff_ffff)
+  default: break
   }
 
   switch ranges {
   case .everything:
     let r = NSRange(location: 0, length: string.length)
     string.addAttributes(attributes(string, r), range: r)
-  case .someWordsA:
-    addWordRanges(0.3, 0.1, attributes)
-  case .someWordsB:
-    let state = switchToB()
-    addWordRanges(0.3, 0.1, attributes)
-    seedRand(state)
-  case .manyWordsA:
-    addWordRanges(0.3, 0.9, attributes)
-  case .manyWordsB:
-    let state = switchToB()
-    addWordRanges(0.3, 0.9, attributes)
-    seedRand(state)
-  case .someCharactersA:
-    addCharacterRanges(0.1, 0.1, attributes)
-  case .someCharactersB:
-    let state = switchToB()
-    addCharacterRanges(0.1, 0.1, attributes)
-    seedRand(state)
-  case .manyCharactersA:
-    addCharacterRanges(0.3, 0.75, attributes)
-  case .manyCharactersB:
-    let state = switchToB()
-    addCharacterRanges(0.3, 0.75, attributes)
-    seedRand(state)
+  case .someWordsA, .someWordsB:
+    addWordRanges(0.3, 0.1)
+  case .manyWordsA, .manyWordsB:
+    addWordRanges(0.3, 0.9)
+  case .someCharactersA, .someCharactersB:
+    addCharacterRanges(0.1, 0.1)
+  case .manyCharactersA, .manyCharactersB:
+    addCharacterRanges(0.3, 0.75)
   }
 }
 
 private func addAttributes(
   _ string: NSMutableAttributedString, _ locale: CFLocale,
-  _ ranges: RandomTextRanges, _ attributes: Attributes
+  _ ranges: RandomTextRanges, seed: Int32, _ attributes: Attributes
 ) {
-  addAttributes(string, locale, ranges, { (_, _) in attributes })
+  addAttributes(string, locale, ranges, seed: seed, { (_, _) in attributes })
 }
 
 private func setting<Value: UserDefaultsStorable>(_ id: String, _ defaultValue: Value)
@@ -588,7 +566,6 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
       self.updateDisplayScaleForCurrentTraitCollection()
     }
     largeSTULabelScrollView.delegate = self
-    largeSTULabelScrollView.addSubview(largeSTULabel)
     largeSTULabelScrollView.addSubview(largeSTULabelScrollViewContentView)
     largeSTULabelScrollViewContentView.addSubview(largeSTULabel)
 
@@ -783,10 +760,8 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
     let topInset = lineHeight - bottomInset
 
     func addOptionalAttributes(_ text: NSMutableAttributedString, randSeed seedIndex: Int) {
-      let oldRandState = randState()
       let seed = Int32(seedIndex)
       if let underlineRanges = self.underlineRanges.value {
-        seedRand(seed)
         let attributes: Attributes =
           underlineColor.value == .black
           ? [.underlineStyle: underlineStyle.rawValue]
@@ -794,10 +769,9 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
             .underlineStyle: underlineStyle.rawValue,
             .underlineColor: underlineColor.value,
           ]
-        addAttributes(text, locale, underlineRanges, attributes)
+        addAttributes(text, locale, underlineRanges, seed: seed, attributes)
       }
       if let strikethroughRanges = self.strikethroughRanges.value {
-        seedRand(seed)
         let attributes: Attributes =
           strikethroughColor.value == .black
           ? [.strikethroughStyle: strikethroughStyle.rawValue]
@@ -805,10 +779,9 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
             .strikethroughStyle: strikethroughStyle.rawValue,
             .strikethroughColor: strikethroughColor.value,
           ]
-        addAttributes(text, locale, strikethroughRanges, attributes)
+        addAttributes(text, locale, strikethroughRanges, seed: seed, attributes)
       }
       if background.color != nil || background.borderWidth > 0 {
-        seedRand(seed)
         let attributes: Attributes =
           background.color == nil
           ? [.stuBackground: background]
@@ -816,11 +789,10 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
             .stuBackground: background,
             .backgroundColor: background.color!,
           ]
-        addAttributes(text, locale, backgroundRanges.value, attributes)
+        addAttributes(text, locale, backgroundRanges.value, seed: seed, attributes)
       }
       if let linkRanges = linkRanges.value {
-        seedRand(seed)
-        addAttributes(text, locale, linkRanges) { (text, range) -> Attributes in
+        addAttributes(text, locale, linkRanges, seed: seed) { (text, range) -> Attributes in
           let substring = (text.string as NSString).substring(with: range)
           var onlyDigits: Bool = false
           var onlyLettersOrDigits: Bool = false
@@ -850,15 +822,13 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
         }
       }
       if let shadowRanges = shadowRanges.value {
-        seedRand(seed)
-        addAttributes(text, locale, shadowRanges, [.shadow: shadow])
+        addAttributes(text, locale, shadowRanges, seed: seed, [.shadow: shadow])
       }
       if strokeWidth.value > 0 {
-        seedRand(seed)
         let width = 100 * strokeWidth.value / font.pointSize
         if let fillColor = strokeFillColor.value {
           addAttributes(
-            text, locale, strokeRanges.value,
+            text, locale, strokeRanges.value, seed: seed,
             [
               .foregroundColor: fillColor,
               .strokeWidth: -width,
@@ -866,14 +836,13 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
             ])
         } else {
           addAttributes(
-            text, locale, strokeRanges.value,
+            text, locale, strokeRanges.value, seed: seed,
             [
               .strokeWidth: width,
               .strokeColor: strokeColor.value,
             ])
         }
       }
-      seedRand(oldRandState)
     }
 
     let text = NSMutableAttributedString()
@@ -900,8 +869,6 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
           .paragraphStyle: paraStyle,
         ],
         uniquingKeysWith: { $1 })
-
-    seedRand(1)
 
     let i0 =
       !hasPreamble
@@ -965,12 +932,18 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
       }
     }
 
-    lastLayoutWidth = nil
+    lastLayout = nil
     view.setNeedsLayout()
   }
 
-  private var lastLayoutWidth: CGFloat?
-  private var lastLayoutDisplayScale: CGFloat?
+  private struct HorizontalLayout: Equatable {
+    let width: CGFloat
+    let safeArea: Range<CGFloat>
+    let readableArea: Range<CGFloat>
+    let displayScale: CGFloat
+  }
+
+  private var lastLayout: HorizontalLayout?
 
   private func updateDisplayScaleForCurrentTraitCollection() {
     if mode == .zoomableSTULabel {
@@ -978,7 +951,7 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
         largeSTULabel.traitCollection.displayScale
         * largeSTULabelScrollView.zoomScale
     }
-    lastLayoutDisplayScale = nil
+    lastLayout = nil
     view.setNeedsLayout()
   }
 
@@ -995,13 +968,15 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
     // Will be set to false in viewDidLayoutSubviews.
     doNotRemoveSavedScrollStatesOnContentOffsetChanges = true
 
-    let displayScale = traitCollection.displayScale
-    if viewWidth == lastLayoutWidth && displayScale == lastLayoutDisplayScale { return }
-    lastLayoutWidth = viewWidth
-    lastLayoutDisplayScale = displayScale
-    defer {
-      restoreScrollState()
-    }
+    // These guides belong to the viewport, so scrolling and zooming do not change their coordinates.
+    let safeFrame = view.safeAreaLayoutGuide.layoutFrame.offsetBy(dx: -viewBounds.minX, dy: 0)
+    let readableFrame = view.readableContentGuide.layoutFrame.offsetBy(dx: -viewBounds.minX, dy: 0)
+    let scale = traitCollection.displayScale
+    let layout = HorizontalLayout(
+      width: viewWidth, safeArea: safeFrame.minX..<safeFrame.maxX,
+      readableArea: readableFrame.minX..<readableFrame.maxX, displayScale: scale)
+    if layout == lastLayout { return }
+    lastLayout = layout
 
     let scrollView = scrollViewForMode(mode)
     if scrollView.superview == nil {
@@ -1009,9 +984,6 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
       view.insertSubview(scrollView, at: 0)
     }
 
-    let readableWidth = scrollView.readableContentGuide.layoutFrame.size.width
-
-    let scale = displayScale
     func floorToScale(_ x: CGFloat) -> CGFloat { return floor(x * scale) / scale }
     func ceilToScale(_ x: CGFloat) -> CGFloat { return ceil(x * scale) / scale }
 
@@ -1019,26 +991,26 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
       if !usesAutoLayoutForLargeSTULabel {
         if mode == .uiTextView {
           largeTextView.frame = viewBounds
-          let sidePadding = max(2 * padding, floorToScale((viewWidth - readableWidth) / 2))
           largeTextView.textContainerInset = UIEdgeInsets(
-            top: 2 * padding, left: sidePadding,
-            bottom: 2 * padding, right: sidePadding)
+            top: 2 * padding, left: max(2 * padding, floorToScale(readableFrame.minX)),
+            bottom: 2 * padding,
+            right: max(2 * padding, floorToScale(viewWidth - readableFrame.maxX)))
           if !isSettingsPopoverVisible {
             // UITextView's lazy layout is too slow for smooth scrolling, even on modern devices.
-            largeTextView.layoutManager.ensureLayout(forCharacterRange: NSRange(0..<100000))
+            largeTextView.layoutManager.ensureLayout(for: largeTextView.textContainer)
           }
           return
         }
         let font = self.font.value
         let maxPadding = ceilToScale(max(CTFontGetBoundingBox(font as CTFont).size.width, padding))
-        let width = min(viewWidth, readableWidth + 2 * maxPadding)
-        let sidePadding = max(2 * padding, floorToScale((width - readableWidth) / 2))
+        let x = max(0, floorToScale(readableFrame.minX - maxPadding))
+        let right = min(viewWidth, ceilToScale(readableFrame.maxX + maxPadding))
+        let width = right - x
         largeSTULabel.contentInsets = UIEdgeInsets(
-          top: 2 * padding, left: sidePadding,
-          bottom: 2 * padding, right: sidePadding)
+          top: 2 * padding, left: max(2 * padding, floorToScale(readableFrame.minX - x)),
+          bottom: 2 * padding, right: max(2 * padding, floorToScale(right - readableFrame.maxX)))
 
         let height = largeSTULabel.sizeThatFits(CGSize(width: width, height: 100000)).height
-        let x = floorToScale((viewWidth - width) / 2)
         largeSTULabel.frame = CGRect(x: x, y: 0, width: width, height: height)
 
         let zoomScale = scrollView.zoomScale
@@ -1056,16 +1028,14 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
 
     let p = padding
 
-    let safeWidth = scrollView.safeAreaLayoutGuide.layoutFrame.size.width
-
-    let width = floorToScale(min(viewWidth / 2 - p, safeWidth / 2 + p, readableWidth + 2 * p))
-
-    let x = viewWidth / 2 - width
+    let availableWidth = min(viewWidth / 2 - p, safeFrame.width / 2, readableFrame.width + 2 * p)
+    let width = max(0, floorToScale(availableWidth))
+    let x = safeFrame.midX - width
     var y: CGFloat = p
 
     let _ = {
       let isRTL = translation.writingDirection == .rightToLeft
-      let w = width - 2 * p
+      let w = max(0, width - 2 * p)
       let size1 = stuLabelColumnHeader.sizeThatFits(CGSize(width: w, height: 1000))
       let x1 = x + p + (isRTL ? w - size1.width : 0)
       stuLabelColumnHeader.frame = CGRect(origin: CGPoint(x: x1, y: y), size: size1)
@@ -1088,8 +1058,8 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
     y += p
 
     let _ = {
-      let size = copyrightFooter.sizeThatFits(CGSize(width: safeWidth, height: 1000))
-      let x = ceilToScale((viewWidth - size.width) / 2)
+      let size = copyrightFooter.sizeThatFits(CGSize(width: safeFrame.width, height: 1000))
+      let x = ceilToScale(safeFrame.midX - size.width / 2)
       copyrightFooter.frame = CGRect(x: x, y: y, width: size.width, height: size.height)
       y += size.height
     }()
@@ -1102,11 +1072,12 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
     super.viewDidLayoutSubviews()
 
     let scrollView = self.scrollViewForMode(mode)
-    let topInset = view.safeAreaInsets.top
-    let oldTopInset = scrollView.contentInset.top
-    if topInset != oldTopInset {
-      scrollView.contentInset.top = topInset
-      scrollView.contentOffset.y += oldTopInset - topInset
+    let insets = view.safeAreaInsets
+    let oldInsets = scrollView.contentInset
+    if insets.top != oldInsets.top || insets.bottom != oldInsets.bottom {
+      scrollView.contentInset = UIEdgeInsets(
+        top: insets.top, left: oldInsets.left, bottom: insets.bottom, right: oldInsets.right)
+      scrollView.contentOffset.y += oldInsets.top - insets.top
     }
     restoreScrollState()
     doNotRemoveSavedScrollStatesOnContentOffsetChanges = false
@@ -1190,7 +1161,7 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
     case .stuLabel, .zoomableSTULabel:
       let view = self.view!
       let label = self.largeSTULabel
-      let center = view.bounds.center + CGPoint(x: 0, y: view.safeAreaInsets.top / 2)
+      let center = view.safeAreaLayoutGuide.layoutFrame.center
       let textFrame = label.textFrame
       let p = label.convert(center, from: view)
       gcr = STUTextRange(
@@ -1201,7 +1172,7 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
     }
     if mode == .uiTextView {
       // This is necessary to get the correct contentOffset (though it shouldn't be).
-      largeTextView.layoutManager.ensureLayout(forCharacterRange: NSRange(0..<100000))
+      largeTextView.layoutManager.ensureLayout(for: largeTextView.textContainer)
     }
     scrollStates.append(
       ScrollState(
@@ -1218,16 +1189,15 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
     let scrollView = self.scrollViewForMode(mode)
 
     let topInset = scrollView.contentInset.top
-    if mode == .uiTextView {
-      // Setting the contentOffset doesn't work reliably without making sure that the text layout is
-      // complete.
-      largeTextView.layoutManager.ensureLayout(forCharacterRange: NSRange(0..<100000))
-    }
     if let scrollState = scrollStates.first(where: { $0.mode == mode && $0.width == width })
       ?? (!mode.isSingleLabelMode
         ? nil
         : scrollStates.last(where: { $0.width == width && $0.mode.isSingleLabelMode }))
     {
+      if mode == .uiTextView {
+        // A text view can adjust its offset when it finishes laying out the text.
+        largeTextView.layoutManager.ensureLayout(for: largeTextView.textContainer)
+      }
       scrollView.setContentOffset(scrollState.contentOffset, animated: false)
       return
     }
@@ -1237,17 +1207,14 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
     let gcr = scrollState.centerGraphemeClusterRange!
     let textFrame = largeSTULabel.textFrame
 
-    let labelFrame = largeSTULabel.frame
-
-    let p = textFrame.rects(for: textFrame.range(for: gcr)).bounds.center + labelFrame.origin
-    var contentOffset = p * scrollView.zoomScale
-    contentOffset.x -= width / 2
-    contentOffset.y -= (height + topInset) / 2
+    let p = textFrame.rects(for: textFrame.range(for: gcr)).bounds.center
+    let viewportCenter = view.safeAreaLayoutGuide.layoutFrame.center - viewBounds.origin
+    var contentOffset = scrollView.convert(p, from: largeSTULabel) - viewportCenter
     let contentSize = scrollView.contentSize
     contentOffset.x = max(0, min(contentOffset.x, contentSize.width - width))
     contentOffset.y = max(
       -topInset,
-      min(contentOffset.y, contentSize.height - height))
+      min(contentOffset.y, contentSize.height - height + scrollView.contentInset.bottom))
     scrollView.setContentOffset(contentOffset, animated: false)
   }
 
@@ -1275,7 +1242,7 @@ class UDHRViewerVC: UIViewController, STULabelDelegate, UIScrollViewDelegate,
   private var isSettingsPopoverVisible = false {
     didSet {
       if isSettingsPopoverVisible == false && mode == .uiTextView {
-        largeTextView.layoutManager.ensureLayout(forCharacterRange: NSRange(0..<100000))
+        largeTextView.layoutManager.ensureLayout(for: largeTextView.textContainer)
       }
     }
   }
