@@ -208,12 +208,11 @@ public:
         if constexpr (storesHashCodes) {
           if (bucket.hashCode != hash) continue;
         }
-        const Key key = bucket.key();
-        if (!keyIsEqualTo(key)) continue;
+        if (!keyIsEqualTo(bucket.key())) continue;
         if constexpr (hasValue) {
           return bucket.value;
         } else {
-          return key;
+          return bucket.key();
         }
       }
       return none;
@@ -290,13 +289,11 @@ public:
           return {bucket.key(), false};
         }
       }
-      constexpr bool resultIsKeyValue = isSame<KeyOrValue, Key>;
-      Conditional<resultIsKeyValue, Key, Int> key;
       if constexpr (!isInteger<Key>) {
         bucket.key_ = getKey();
         STU_CHECK(!!bucket.key_);
       } else {
-        key = getKey();
+        const Key key = getKey();
         if (STU_UNLIKELY(__builtin_add_overflow(key, 1, &bucket.keyPlus1))) {
           STU_CHECK(false && "The key must be less than maxValue<Key>");
         }
@@ -308,20 +305,19 @@ public:
         bucket.value = getValue();
       }
       count_ += 1;
-      Bucket* p = &bucket;
-      if (STU_UNLIKELY(shouldGrow())) {
-        if constexpr (needToTrackBucketWhenResizingArrayAfterInsert) {
-          p = grow(p);
-        } else {
+      if constexpr (!needToTrackBucketWhenResizingArrayAfterInsert) {
+        const Key key = bucket.key();
+        if (STU_UNLIKELY(shouldGrow())) {
           grow();
         }
-      }
-      if constexpr (hasValue) {
-        return {p->value, true};
-      } else if constexpr (resultIsKeyValue) {
         return {key, true};
       } else {
-        return {p->key(), true};
+        Bucket* p = STU_UNLIKELY(shouldGrow()) ? grow(&bucket) : &bucket;
+        if constexpr (hasValue) {
+          return {p->value, true};
+        } else {
+          return {p->key(), true};
+        }
       }
     }
   }
@@ -520,7 +516,7 @@ struct HashTableBase {
         if constexpr (storesHashCodes) {
           hashCode = oldBucket.hashCode;
         } else {
-          hashCode = Hasher::hash(oldBucket.keyPlus1 - 1);
+          hashCode = Hasher::hash(oldBucket.key());
         }
         prober.initWithHashCode(hashCode);
         for (;;) {

@@ -21,6 +21,10 @@ void releaseResource(Resource* resource) noexcept {
 }
 
 using ResourceOwner = stu::UniquePtr<Resource, releaseResource>;
+
+struct PointerHasher {
+  static auto hash(int* key) { return hashPointer(key); }
+};
 }
 
 @interface HashSetTests : XCTestCase
@@ -105,18 +109,39 @@ using ResourceOwner = stu::UniquePtr<Resource, releaseResource>;
     XCTAssertEqual(resources[2].releaseCount, 1);
     XCTAssertEqual(resources[3].releaseCount, 0);
     for (UInt64 i : {1, 3}) {
-      const auto result = set.insert(HashCode{i}, ResourceOwner{},
-                                    [&](const ResourceOwner& owner) {
-                                      return owner.get() == &resources[i];
-                                    });
+      const auto matches = [&](const ResourceOwner& owner) {
+        return owner.get() == &resources[i];
+      };
+      const auto found = set.find(HashCode{i}, matches);
+      XCTAssertTrue(bool(found));
+      const auto result = set.insert(HashCode{i}, ResourceOwner{}, matches);
       XCTAssertFalse(result.inserted);
       XCTAssertEqual(result.value.get(), &resources[i]);
+      if (found) {
+        XCTAssertEqual(&*found, &result.value);
+      }
     }
     set.filterAndRehash(MinBucketCount{4}, [](const ResourceOwner&) { return true; });
     XCTAssertEqual(set.count(), 2);
   }
   for (const auto& resource : resources) {
     XCTAssertEqual(resource.releaseCount, 1);
+  }
+}
+
+- (void)testPointerKeysSurviveInsertionAndGrowth
+{
+  HashTable<int*, NoType, Malloc, PointerHasher> set{uninitialized};
+  set.initializeWithBucketCount(4);
+  int values[8]{};
+  for (int& value : values) {
+    const auto result = set.insert(&value, isEqualTo(&value));
+    XCTAssertTrue(result.inserted);
+    XCTAssertEqual(result.value, &value);
+  }
+  for (int& value : values) {
+    const auto result = set.find(&value, isEqualTo(&value));
+    XCTAssertEqual(result.value_or(nullptr), &value);
   }
 }
 
