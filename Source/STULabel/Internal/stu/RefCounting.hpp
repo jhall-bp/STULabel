@@ -80,7 +80,7 @@ public:
     requires (isConvertible<U*, T*>)
   STU_INLINE
   RC(const RC<U>& other)
-  : pointer_(other.pointer_)
+  : pointer_(other.get())
   {
     if (pointer_) Traits::incrementRefCount(pointer_);
   }
@@ -94,7 +94,7 @@ public:
     requires (isConvertible<U*, T*>)
   STU_INLINE_T
   RC(RC<U>&& other) noexcept
-  : pointer_(std::exchange(other.pointer_, nullptr))
+  : pointer_(std::move(other).toRawPointer())
   {}
 
   STU_INLINE
@@ -128,8 +128,9 @@ public:
     requires (isConvertible<U*, T*>)
   STU_INLINE
   RC& operator=(RC<U>&& other) noexcept {
+    T* __unsafe_unretained const next = std::move(other).toRawPointer();
     *this = nullptr;
-    pointer_ = std::exchange(other.pointer_, nullptr);
+    pointer_ = next;
     return *this;
   }
 
@@ -214,8 +215,8 @@ RC<T> dynamic_pointer_cast(const RC<U>& p) {
 template<class T, class U>
 STU_INLINE
 RC<T> dynamic_pointer_cast(RC<U>&& p) {
-  T* const pointer = dynamic_cast<T*>(p.get()); // dynamic_cast may throw
-  stu::discard(std::move(p).toRawPointer());
+  T* const pointer = dynamic_cast<T*>(p.get());
+  if (pointer) stu::discard(std::move(p).toRawPointer());
   return RC<T>(pointer, ShouldIncrementRefCount{false});
 }
 

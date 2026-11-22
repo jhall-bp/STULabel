@@ -1,6 +1,8 @@
 // Copyright 2018 Stephan Tolksdorf
 
 #include "stu/Utility.hpp"
+#include "stu/Optional.hpp"
+#include "stu/UniquePtr.hpp"
 
 #include "TestUtils.hpp"
 
@@ -9,6 +11,28 @@
 using namespace stu;
 
 TEST_CASE_START(UtilityTests)
+
+TEST(ClearOptionalReference)
+{
+  int value = 42;
+  Optional<Ref<int>> reference{Ref{value}};
+  CHECK(&(reference = none) == &reference);
+  CHECK(!reference);
+}
+
+TEST(MoveConvertingUniquePtr)
+{
+  struct Node {
+    UniquePtr<Node> next;
+    virtual ~Node() = default;
+  };
+  struct Leaf : Node {};
+  UniquePtr<Node> root{UniquePtr{new Leaf}};
+  root->next = UniquePtr{new Leaf};
+  Node* const child = root->next.get();
+  root = std::move(root->next);
+  CHECK(root.get() == child);
+}
 
 TEST(ArrayLength)
 {

@@ -57,7 +57,7 @@ public:
     requires (isConvertible<U*, T*>)
   STU_INLINE_T
   UniquePtr(UniquePtr<U, deleter...>&& other) noexcept
-  : pointer_(std::exchange(other.pointer_, nullptr))
+  : pointer_(std::move(other).toRawPointer())
   {}
 
   STU_INLINE
@@ -76,8 +76,9 @@ public:
     requires (isConvertible<U*, T*>)
   STU_INLINE
   UniquePtr& operator=(UniquePtr<U, deleter...>&& other) noexcept {
+    T* const next = std::move(other).toRawPointer();
     destroy();
-    pointer_ = std::exchange(other.pointer_, nullptr);
+    pointer_ = next;
     return *this;
   }
 

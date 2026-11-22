@@ -3,6 +3,7 @@
 #include "stu/NSFoundationSupport.hpp"
 
 #include "Equal.hpp"
+#include "NSArrayRef.hpp"
 
 #include "TestUtils.hpp"
 
@@ -45,6 +46,23 @@ TEST(RefCountTraits)
   decrementRefCount(obj);
 }
 
+TEST(ConvertingRefCountedPointers)
+{
+  using MutableArray = RemovePointer<CFMutableArrayRef>;
+  using Array = RemovePointer<CFArrayRef>;
+  RC<MutableArray> source{CFArrayCreateMutable(nullptr, 0, nullptr), ShouldIncrementRefCount{false}};
+  const auto pointer = source.get();
+  RC<Array> copy{source};
+  CHECK_EQ(CFGetRetainCount(pointer), 2);
+  RC<Array> moved{std::move(source)};
+  CHECK(!source && moved.get() == pointer);
+  CHECK_EQ(CFGetRetainCount(pointer), 2);
+  RC<MutableArray> replacement{pointer};
+  copy = std::move(replacement);
+  CHECK(!replacement && copy.get() == pointer);
+  CHECK_EQ(CFGetRetainCount(pointer), 2);
+}
+
 TEST(RangeConversion)
 {
   XCTAssertEqual(Range<UInt>(NSRange{.location = 1, .length = 2}), Range<UInt>(1, 3));
@@ -59,6 +77,17 @@ TEST(RangeConversion)
     XCTAssertEqual(range.location, 1);
     XCTAssertEqual(range.length, 2);
   }
+}
+
+TEST(NSArraySubspan)
+{
+  NSArray<NSString*>* array = @[@"first", @"second", @"third"];
+  const stu_label::NSArrayRef<NSString*> ref{array};
+  const stu_label::NSArraySpan<NSString*> slice{ref.begin() + 1, 2};
+  CHECK(ref.nsArray().unretained == array);
+  CHECK(slice.nsArray().unretained == array);
+  CHECK_EQ(slice.count(), 2);
+  CHECK(slice[0].unretained == array[1]);
 }
 
 TEST_CASE_END

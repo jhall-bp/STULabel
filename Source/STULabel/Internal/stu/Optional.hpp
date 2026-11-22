@@ -539,6 +539,7 @@ public:
   STU_CONSTEXPR_T
   Optional& operator=(None) noexcept {
     pointer_ = nullptr;
+    return *this;
   }
 
   STU_CONSTEXPR_T
