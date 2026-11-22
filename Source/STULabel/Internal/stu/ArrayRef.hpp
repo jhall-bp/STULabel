@@ -348,14 +348,14 @@ public:
     requires (isCallable<Predicate, bool(ConstValueRef)>)
   STU_CONSTEXPR
   Optional<Int> lastIndexWhere(Predicate&& predicate) const {
-    return lastIndexWhere(IndexRange<Int>{0, derived().count()}, predicate);
+    return lastIndexWhereImpl(IndexRange<Int>{0, derived().count()}, predicate);
   }
 
   template <typename Predicate>
     requires (isCallable<Predicate, bool(ConstValueRef)>)
   STU_CONSTEXPR
   Optional<Int> lastIndexWhere(IndexRange<Int> indexRange, Predicate&& predicate) const {
-    return lastIndexWhere(indexRange, predicate);
+    return lastIndexWhereImpl(indexRange, predicate);
   }
 
   template <typename Predicate>
@@ -363,7 +363,7 @@ public:
   STU_CONSTEXPR
   Optional<Int> lastIndexWhere(IndexRange<Int, OffsetFromEnd<Int>> indexRange,
                                Predicate&& predicate) const {
-    return lastIndexWhere(indexRange, predicate);
+    return lastIndexWhereImpl(indexRange, predicate);
   }
 
   template <typename Predicate>
@@ -372,7 +372,7 @@ public:
   Optional<Int> lastIndexWhere(IndexRange<OffsetFromEnd<Int>> indexRange,
                                Predicate&& predicate) const
   {
-    return lastIndexWhere(indexRange, predicate);
+    return lastIndexWhereImpl(indexRange, predicate);
   }
 
   template <typename LessThan>

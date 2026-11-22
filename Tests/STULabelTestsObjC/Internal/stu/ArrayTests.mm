@@ -13,6 +13,17 @@ using namespace stu;
 
 TEST_CASE_START(ArrayTests)
 
+TEST(LastIndexWhere)
+{
+  const int values[] = {1, 2, 1, 3};
+  const ArrayRef array{values};
+  const auto isOne = [](int value) { return value == 1; };
+  CHECK(array.lastIndexWhere(isOne) == 2);
+  CHECK(array.lastIndexWhere({0, 2}, isOne) == 0);
+  CHECK(array.lastIndexWhere({1, $ - 1}, isOne) == 2);
+  CHECK(array.lastIndexWhere({$ - 1, $}, isOne) == none);
+}
+
 /*
 TEST(FixedArray) {
   using Fixed = stu::Fixed;

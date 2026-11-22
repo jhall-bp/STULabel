@@ -1,6 +1,7 @@
 // Copyright 2017–2018 Stephan Tolksdorf
 
 #import "Common.hpp"
+#import "Unretained.hpp"
 
 #import <objc/message.h>
 
@@ -22,8 +23,7 @@ namespace detail {
   };
 
   template <typename T>
-  using UnretainedObjectPointer = Conditional<!isConvertible<T, id>, T,
-                                              Unretained<RemovePointer<T>>>;
+  using UnretainedObjectPointer = Conditional<isConvertible<T, id>, Unretained<T>, T>;
 
 }
 
@@ -82,9 +82,7 @@ public:
 
   using ObjectPointerOrId = Conditional<isConvertible<ObjectPointer, id>, ObjectPointer, id>;
 
-  using UnretainedObjectPointer = Conditional<isConvertible<ObjectPointer, id>,
-                                              Unretained<RemovePointer<ObjectPointer>>,
-                                              ObjectPointer>;
+  using UnretainedObjectPointer = detail::UnretainedObjectPointer<ObjectPointer>;
 
   template <bool enable = isConvertible<ObjectPointer, id>>
     requires (enable)
@@ -139,7 +137,7 @@ public:
   NSArraySpan(Iterator iter, Int count)
   : NSArraySpan{iter, count, unchecked}
   {
-    STU_PRECONDITION(0 <= iter.index && 0 <= count && iter.index <= iter.array.count() - count);
+    STU_PRECONDITION(0 <= iter.index && 0 <= count && iter.index <= iter.span.count() - count);
   }
 
   STU_INLINE
@@ -164,7 +162,7 @@ public:
   }
 
   STU_INLINE
-  Unretained<NSArray<ObjectPointerOrId>> nsArray() const {
+  Unretained<NSArray<ObjectPointerOrId>*> nsArray() const {
     return (__bridge NSArray<ObjectPointerOrId>*)cfArray();
   }
 
@@ -316,7 +314,7 @@ public:
   }
 
   STU_INLINE
-  Unretained<NSArray<ObjectPointerOrId>> nsArray() const {
+  Unretained<NSArray<ObjectPointerOrId>*> nsArray() const {
     return (__bridge NSArray<ObjectPointerOrId>*)cfArray();
   }
 
