@@ -489,7 +489,7 @@ extension STUTextFrame {
   {
     return __rectsForAllLinksInTruncatedString(
       frameOrigin: frameOrigin,
-      displayScale: displayScale ?? 0)
+      displayScale: displayScaleOrZero)
   }
 
   @inlinable
@@ -625,6 +625,10 @@ extension STUTextFrame {
     public var range: Range<STUTextFrame.Index> {
       let rangeInTruncatedString = self.rangeInTruncatedString
       let lineIndexRange = self.lineIndexRange
+      if lineIndexRange.isEmpty || excisedStringRangeIsContinuedInNextParagraph {
+        // A truncation token can represent text from several paragraphs on the same line.
+        return textFrame.range(forRangeInTruncatedString: rangeInTruncatedString)
+      }
       return Range(
         uncheckedBounds: (
           Index(
@@ -632,7 +636,7 @@ extension STUTextFrame {
             lineIndex: lineIndexRange.lowerBound),
           Index(
             utf16IndexInTruncatedString: rangeInTruncatedString.upperBound,
-            lineIndex: lineIndexRange.upperBound)
+            lineIndex: min(lineIndexRange.upperBound, textFrame.endIndex.lineIndex))
         ))
     }
 
@@ -716,9 +720,12 @@ extension STUTextFrame {
     /// or the empty range with the lower bound `self.range.end` if `self.truncationToken` is `nil`.
     @inlinable
     public var rangeOfTruncationToken: Range<STUTextFrame.Index> {
+      guard truncationTokenUTF16Length > 0 else {
+        let end = self.range.upperBound
+        return end..<end
+      }
       let range = self.rangeOfTruncationTokenInTruncatedString
-      let lineIndexRange = self.lineIndexRange
-      let lineIndex = max(lineIndexRange.lowerBound, lineIndexRange.upperBound &- 1)
+      let lineIndex = lineIndexRange.upperBound - 1
       return Range(
         uncheckedBounds: (
           Index(utf16IndexInTruncatedString: range.lowerBound, lineIndex: lineIndex),
@@ -732,9 +739,12 @@ extension STUTextFrame {
     @inlinable
     public var rangeOfTruncationTokenInTruncatedString: NSRange {
       return withExtendedLifetime(textFrame) {
+        let length = paragraph.pointee.truncationTokenUTF16Length
+        guard length > 0 else {
+          return NSRange(location: Int(paragraph.pointee.rangeInTruncatedString.end), length: 0)
+        }
         let start = __STUTextFrameParagraphGetStartIndexOfTruncationTokenInTruncatedString(
           paragraph)
-        let length = paragraph.pointee.truncationTokenUTF16Length
         return NSRange(location: Int(start), length: Int(length))
       }
     }

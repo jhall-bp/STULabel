@@ -30,6 +30,8 @@ struct TextFrameLayoutInfoTests {
 
     let tfo = STUTextFrameWithOrigin(tf, origin, displayScale: s)
     let info2b = tfo.layoutInfo
+    #expect(info2b.firstBaseline == info2.firstBaseline)
+    #expect(info2b.lastBaseline == info2.lastBaseline)
 
     for info in [info1, info2, info2b] {
       #expect(info0.lineCount == info.lineCount)
@@ -221,6 +223,54 @@ struct TextFrameLayoutInfoTests {
     assertLayoutInfoConsistency(tf, origin: .zero)
     assertLayoutInfoConsistency(tf, origin: CGPoint(x: 100.25, y: 200))
     assertLayoutInfoConsistency(tf, origin: CGPoint(x: 100.25, y: 201.75))
+  }
+
+  @Test
+  func paragraphRangesHaveUsableEndpoints() throws {
+    let text = STUShapedString(
+      NSAttributedString(
+        string: "First paragraph\nSecond paragraph\nThird paragraph",
+        attributes: [.font: UIFont.systemFont(ofSize: 18)]))
+    for maximumLines in [0, 1] {
+      let frame = STUTextFrame(
+        text, size: CGSize(width: 150, height: 200), displayScale: 1,
+        options: STUTextFrameOptions { $0.maximumNumberOfLines = maximumLines })
+      try #require(frame.paragraphs.count == 3)
+      for paragraph in frame.paragraphs {
+        let range = paragraph.range
+        let expected = frame.range(forRangeInTruncatedString: paragraph.rangeInTruncatedString)
+        try #require(range.lowerBound.lineIndex == expected.lowerBound.lineIndex)
+        try #require(range.upperBound.lineIndex == expected.upperBound.lineIndex)
+        #expect(
+          frame.rangeInOriginalString(for: range) == frame.rangeInOriginalString(for: expected))
+        if paragraph.truncationToken == nil {
+          let tokenRange = paragraph.rangeOfTruncationToken
+          #expect(tokenRange.isEmpty)
+          #expect(tokenRange.lowerBound.lineIndex == expected.upperBound.lineIndex)
+          #expect(
+            tokenRange.lowerBound.utf16IndexInTruncatedString
+              == paragraph.rangeInTruncatedString.upperBound)
+        }
+      }
+    }
+  }
+
+  @Test
+  func linkRectsUseTheRequestedDisplayScale() throws {
+    let frame = STUTextFrame(
+      STUShapedString(
+        NSAttributedString(
+          string: "Link", attributes: [.font: UIFont.systemFont(ofSize: 18), .link: "details"])),
+      size: CGSize(width: 100, height: 100), displayScale: 1)
+    let origin = CGPoint(x: 0, y: 0.25)
+    let positionedFrame = STUTextFrameWithOrigin(frame, origin, displayScale: 4)
+    let rects = positionedFrame.rects(for: frame.indices)
+    let links = positionedFrame.rectsForAllLinksInTruncatedString()
+    try #require(links.count == 1)
+    #expect(links[0].bounds == rects.bounds)
+    let defaultLinks = frame.rectsForAllLinksInTruncatedString(frameOrigin: origin)
+    try #require(defaultLinks.count == 1)
+    #expect(defaultLinks[0].baselineForTextLine(at: 0) != links[0].baselineForTextLine(at: 0))
   }
 
   @Test
@@ -472,6 +522,20 @@ struct TextFrameLayoutInfoTests {
 
       assertLayoutInfoConsistency(tf)
     })()
+  }
+
+  @Test
+  func hitTestAlignsTheGraphemeAtTheFrameOrigin() {
+    let string = NSAttributedString(string: "A", attributes: [.font: UIFont.systemFont(ofSize: 18)])
+    let frame = STUTextFrame(
+      STUShapedString(string), size: CGSize(width: 100, height: 100), displayScale: 2)
+    let origin = CGPoint(x: 1.25, y: 0.25)
+    let bounds = frame.lines[0].typographicBounds(textFrameOrigin: origin, displayScale: 2)
+    let hit = frame.rangeOfGraphemeCluster(
+      closestTo: CGPoint(x: bounds.midX, y: bounds.midY), ignoringTrailingWhitespace: true,
+      frameOrigin: origin, displayScale: 2)
+    #expect(hit.range == frame.indices)
+    #expect(hit.bounds.minY == bounds.minY)
   }
 
 }

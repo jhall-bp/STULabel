@@ -251,7 +251,7 @@ public struct STUTextFrameWithOrigin {
 
   @inlinable
   public var layoutInfo: STUTextFrame.LayoutInfo {
-    return textFrame.layoutInfo(frameOrigin: origin)
+    return textFrame.layoutInfo(frameOrigin: origin, displayScaleOrZero: displayScaleOrZero)
   }
 
   @inlinable
@@ -417,7 +417,7 @@ public struct STUTextFrameWithOrigin {
     @inlinable
     public var count: Int { return lines.count }
 
-    public typealias Index = STUTextFrame.Paragraphs.Index
+    public typealias Index = STUTextFrame.Lines.Index
 
     @inlinable
     public var startIndex: Index { return lines.startIndex }

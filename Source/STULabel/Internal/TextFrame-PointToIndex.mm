@@ -93,14 +93,8 @@ auto TextFrame::rangeOfGraphemeClusterClosestTo(Point<Float64> point,
 
   const TextFrameLine &line = lines[closestLineIndex];
   auto result = line.rangeOfGraphemeClusterAtXOffset(point.x - origin.x - line.originX);
-  result.bounds.x += line.originX;
-  Float64 baseline = line.originY;
-  if (displayScale) {
-    baseline = ceilToScale(baseline, *displayScale);
-  }
-  result.bounds.y += baseline;
+  result.bounds += line.origin(TextFrameOrigin{origin}, displayScale);
   result.bounds *= this->textScaleFactor;
-  result.bounds += unscaledTextFrameOrigin.value;
   return result;
 }
 

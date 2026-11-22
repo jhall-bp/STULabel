@@ -347,10 +347,7 @@ Rect<CGFloat> TextFrame::calculateImageBounds(TextFrameOrigin originalTextFrameO
     if (r.isEmpty())
       continue;
     r.y *= -1;
-    Point<Float64> lineOrigin = textFrameOrigin + line.origin();
-    if (context.displayScale) {
-      lineOrigin.y = ceilToScale(lineOrigin.y, *context.displayScale);
-    }
+    const Point<Float64> lineOrigin = line.origin(TextFrameOrigin{textFrameOrigin}, context.displayScale);
     bounds = bounds.convexHull(lineOrigin + r);
   }
   if (bounds.x.start == Rect<Float64>::infinitelyEmpty().x.start) {
