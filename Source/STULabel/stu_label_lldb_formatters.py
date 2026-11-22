@@ -81,7 +81,7 @@ class FlagsEnumChildrenProvider:
     return len(self.children)
 
   def get_child_index(self, name):
-    return self.childrenNamesByIndex[name]
+    return self.childIndicesByName.get(name, -1)
 
   def get_child_at_index(self, index):
     (name, bit) = self.children[index]
@@ -354,8 +354,6 @@ def ctRunSummary(str):
   if i1 < 0: return ''
   i2 = str.find('", attributes =', i1 + 10)
   substring = str[i1 + 10:i2]
-  if substring.find('\\u') >= 0 or substring.find('\\U') >= 0:
-    substring = substring.decode('unicode-escape').encode('utf8')
 
   fontName = ''
   i1 = str.find('NSFont = \"', i2)
@@ -569,8 +567,8 @@ class TextStyle_ChildrenProvider:
     assert(index_small_font + size_small_font == index_small_color)
     assert(index_small_color + size_small_color == 64)
 
-    fontIndex_offset = 8 if isBig else index_small_font/8
-    colorIndex_offset = 10 if isBig else index_small_color/8
+    fontIndex_offset = 8 if isBig else index_small_font//8
+    colorIndex_offset = 10 if isBig else index_small_color//8
 
     fontIndexType = getType(self.valobj, "stu::UInt16" if isBig else "stu::UInt8")
     self.fontIndexChild = self.valobj.CreateChildAtOffset('fontIndex',
@@ -588,11 +586,11 @@ class TextStyle_ChildrenProvider:
       for typeName, index in textStyleInfos:
         if self.flags & (1 << index):
           name = typeName[:1].lower() + typeName[1:]
-          self.optionalChildrenIndices[name] = len(self.optionalChildren)
+          self.optionalChildrenIndices[name] = 6 + len(self.optionalChildren)
           if not self.isOverrideStyle:
             type = getType(self.valobj, "stu_label::TextStyle" + typeName)
             offsetIndex = bits & ((1 << (index_flags + index)) - 1)
-            offset = offsets[bits & ((1 << (index_flags + index)) - 1)]
+            offset = offsets[offsetIndex]
             self.optionalChildren.append(self.valobj.CreateChildAtOffset(name, offset, type))
           else:
             type = getType(self.valobj, "const stu_label::TextStyle" + typeName)
@@ -856,7 +854,7 @@ def __lldb_init_module(dbg, dict):
 
   valueWrapperNames = [
     'ColorIndex', 'CornerRadius', 'DrawShadow', 'FontIndex', 'UnderlineStyle', 'StrikethroughStyle',
-    'IndexInOriginalString', 'IndexInTruncatedString', 'IndexInTruncationToken' 'IsLeftVertex',
+    'IndexInOriginalString', 'IndexInTruncatedString', 'IndexInTruncationToken', 'IsLeftVertex',
     'IsRightToLeftLine', 'IsTopOfTextLine', 'IsTruncationTokenRange', 'IsUpperVertex', 'Hyphen',
     'MarkVerticalEdgesVisited', 'SeparateParagraphs',
     'ShouldExtendTextLinesToCommonHorizontalBounds', 'ShouldFillTextLineGaps', 'SkipIsolatedText',
@@ -873,7 +871,7 @@ def __lldb_init_module(dbg, dict):
   aggregateWrapperNames = ['RangeInOriginalString<', 'RangeInTruncatedString<', 'TextFrameOrigin']
 
   dbg.HandleCommand('type summary add -w stu_label --summary-string "${var.value}"'
-                     + ' -x '  ' '.join(['^stu_label::' + name for name in aggregateWrapperNames]))
+                     + ' -x ' + ' '.join(['^stu_label::' + name for name in aggregateWrapperNames]))
 
   dbg.HandleCommand(
     'type summary add -w stu_label -F stu_lldb_formatters.PairWithNamedFields_SummaryFormatter'
@@ -972,11 +970,11 @@ def __lldb_init_module(dbg, dict):
 
   dbg.HandleCommand(
     'type summary add -w stu_label --summary-string "${var.attribute%@}"'
-    ' "stu_label::TextStyle::LinkInfo')
+    ' "stu_label::TextStyleLinkInfo"')
 
   dbg.HandleCommand(
     'type summary add -w stu_label --summary-string "${var.baselineOffset}"'
-    ' "stu_label::TextStyle::BaselineOffsetInfo')
+    ' "stu_label::TextStyleBaselineOffsetInfo"')
 
   dbg.HandleCommand(
     'type summary add -w stu -F stu_lldb_formatters.Range_SummaryFormatter'

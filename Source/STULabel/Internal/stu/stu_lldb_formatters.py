@@ -125,7 +125,7 @@ class Vector_ChildrenProvider:
     self.update()
 
   def num_children(self):
-    return self.count + 3 if self.count <= maxArrayElementCount else 2
+    return 3 + (self.count if self.count <= maxArrayElementCount else 0)
 
   def get_child_index(self, name):
     if name == 'begin_':
