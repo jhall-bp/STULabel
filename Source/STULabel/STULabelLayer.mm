@@ -397,7 +397,7 @@ public:
   NSString *text() const { return string_ ?: (attributedString_ ? attributedString_.string : @""); }
   void setText(NSString *__unsafe_unretained __nullable string)
   {
-    if (string == string_ || [string isEqualToString:string_])
+    if (string ? (string == string_ || [string isEqualToString:string_]) : stringIsEmpty_)
       return;
     const bool needToCopyAttributes = string_ == nil && attributedString_ != nil;
     if (!fontIsExplicit_) {
@@ -559,7 +559,7 @@ public:
 private:
   void setAttributedText(NSAttributedString *__unsafe_unretained attributedString, bool fontIsExplicit)
   {
-    if (attributedString == attributedString_)
+    if (attributedString == attributedString_ && (attributedString || stringIsEmpty_))
       return;
     attributedString_ = [attributedString copy];
     stringIsEmpty_ = attributedString_ == nil || attributedString_.length == 0;
@@ -713,7 +713,7 @@ public:
   }
   void setShapedText(STUShapedString *__unsafe_unretained __nullable shapedString)
   {
-    if (shapedString == shapedString_) {
+    if (shapedString == shapedString_ && (shapedString || stringIsEmpty_)) {
       if (shapedString != nil)
         return;
       // Assigning nil to the shapedText property should force invalidation.

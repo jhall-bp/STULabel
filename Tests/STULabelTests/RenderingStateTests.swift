@@ -30,6 +30,26 @@ nonisolated private final class RenderingObservations: @unchecked Sendable {
 @MainActor
 struct RenderingStateTests {
   @Test(arguments: [false, true])
+  func clearingTextWorksAcrossRepresentations(afterReadingCache: Bool) {
+    let layer = STULabelLayer()
+    layer.attributedText = NSAttributedString(string: "Attributed")
+    layer.text = nil
+    #expect(layer.text.isEmpty)
+    #expect(layer.attributedText.length == 0)
+
+    layer.text = "Plain"
+    if afterReadingCache { _ = layer.attributedText }
+    layer.attributedText = nil
+    #expect(layer.text.isEmpty)
+
+    layer.text = "Shaped"
+    if afterReadingCache { _ = layer.shapedText }
+    layer.shapedText = nil
+    #expect(layer.text.isEmpty)
+    #expect(layer.shapedText.length == 0)
+  }
+
+  @Test(arguments: [false, true])
   func replacingPreparedContentUsesThePrerenderedText(matchingTraits: Bool) {
     let targetTraits = UITraitCollection {
       $0.userInterfaceStyle = .dark
