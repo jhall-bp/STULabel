@@ -50,12 +50,11 @@ class UDHR {
       bodyAttributes[kCTLanguageAttributeName as NSAttributedString.Key] = languageCode
 
       let str = NSMutableAttributedString()
-
-      str.append(NSAttributedString(self.title + nl, titleAttributes))
+      str.append(NSAttributedString(string: self.title + nl, attributes: titleAttributes))
       for article in self.articles {
-        str.append(NSAttributedString(nl + article.title + nl, titleAttributes))
+        str.append(NSAttributedString(string: nl + article.title + nl, attributes: titleAttributes))
         for paragraph in article.paragraphs {
-          str.append(NSAttributedString(paragraph + nl, bodyAttributes))
+          str.append(NSAttributedString(string: paragraph + nl, attributes: bodyAttributes))
         }
       }
 
@@ -64,7 +63,12 @@ class UDHR {
   }
 
   fileprivate init() {
-    let url = Bundle(for: type(of: self)).url(forResource: "udhr", withExtension: "html")!
+    #if SWIFT_PACKAGE
+      let bundle = Bundle.module
+    #else
+      let bundle = Bundle(for: UDHR.self)
+    #endif
+    let url = bundle.url(forResource: "udhr", withExtension: "html")!
     let parser = XMLParser(contentsOf: url)!
     let delegate = ParserDelegate()
     parser.delegate = delegate
