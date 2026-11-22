@@ -9,14 +9,14 @@
 namespace stu_label {
 
 TextFrameIndex TextFrame::index(IndexInOriginalString unsignedIndexInOriginalString,
-                                IndexInTruncationToken indexInTruncationToken) const
+                                Optional<IndexInTruncationToken> indexInTruncationToken) const
 {
   const Range<UInt32> fullRangeInOriginalString = Range<UInt32>(rangeInOriginalString());
   if (unsignedIndexInOriginalString >= fullRangeInOriginalString.end) {
     return endIndex();
   }
   if (unsignedIndexInOriginalString <= fullRangeInOriginalString.start) {
-    if (indexInTruncationToken <= 0u) {
+    if (!indexInTruncationToken || indexInTruncationToken->value == 0) {
       return TextFrameIndex{};
     }
     unsignedIndexInOriginalString.value = fullRangeInOriginalString.start;
@@ -51,8 +51,12 @@ TextFrameIndex TextFrame::index(IndexInOriginalString unsignedIndexInOriginalStr
         goto Return;
       }
     }
-    index = para.rangeOfTruncationTokenInTruncatedString().start +
-            narrow_cast<Int32>(min(indexInTruncationToken.value, sign_cast(para.truncationTokenLength)));
+    index = para.rangeOfTruncationTokenInTruncatedString().start;
+    if (indexInTruncationToken) {
+      index += narrow_cast<Int32>(min(indexInTruncationToken->value, sign_cast(para.truncationTokenLength)));
+    } else if (indexInOriginalString > para.excisedRangeInOriginalString().start) {
+      index += para.truncationTokenLength;
+    }
   }
 Return:
   return STUTextFrameIndex{.indexInTruncatedString = sign_cast(index), .lineIndex = sign_cast(lineIndex)};
@@ -92,7 +96,7 @@ Range<TextFrameIndex> TextFrame::range(RangeInOriginalString<NSRange> rangeInOri
   const auto start = index(IndexInOriginalString{range.location}, IndexInTruncationToken{});
   const auto end = range.location == rangeEnd
                        ? start
-                       : index(IndexInOriginalString{rangeEnd}, IndexInTruncationToken{UInt32{INT32_MAX}});
+                       : index(IndexInOriginalString{rangeEnd}, none);
   return TextFrameRange{start, end};
 }
 
@@ -201,10 +205,12 @@ Range<Int32> TextFrame::rangeInOriginalString(STUTextFrameIndex index,
 Range<Int32> TextFrame::rangeInOriginalString(STUTextFrameRange range) const
 {
   const Range<Int32> startRange = rangeInOriginalString(range.start);
-  const Int32 start = startRange.start + range.start.isIndexOfInsertedHyphen;
-  const Int32 end = range.end <= range.start ? startRange.end + range.start.isIndexOfInsertedHyphen
-                                             : rangeInOriginalString(range.end).end + range.end.isIndexOfInsertedHyphen;
-  return {start, end};
+  if (range.end <= range.start) {
+    return {startRange.start, Count{0}};
+  }
+  TruncationTokenIndex tokenIndex;
+  const Range<Int32> endRange = rangeInOriginalString(range.end, Out{tokenIndex});
+  return {startRange.start, tokenIndex.indexInToken == 0 ? endRange.start : endRange.end};
 }
 
 } // namespace stu_label

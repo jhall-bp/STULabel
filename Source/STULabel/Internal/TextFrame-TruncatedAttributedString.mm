@@ -12,7 +12,9 @@ NSDictionary<NSString *, id> *__nullable TextFrame::attributesAt(TextFrameIndex 
   TruncationTokenIndex tti;
   const Range<Int32> range = rangeInOriginalString(index, Out{tti});
   if (!tti.truncationToken) {
-    return [originalAttributedString attributesAtIndex:sign_cast(range.start) effectiveRange:nil];
+    // An inserted hyphen takes the attributes immediately before its insertion point.
+    return [originalAttributedString attributesAtIndex:sign_cast(range.start - index.isIndexOfInsertedHyphen)
+                                        effectiveRange:nil];
   } else {
     return [tti.truncationToken attributesAtIndex:sign_cast(tti.indexInToken) effectiveRange:nil];
   }

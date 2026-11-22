@@ -177,6 +177,18 @@ struct TextFrameHighlightingTests {
       utf16IndexInTruncatedString: 3,
       isIndexOfInsertedHyphen: false,
       lineIndex: 0)
+    #expect(f.rangeInOriginalString(for: hyphenIndex..<indexAfterHyphen) == NSRange(3..<3))
+    #expect(f.rangeInOriginalString(for: f.indices.lowerBound..<hyphenIndex) == NSRange(0..<3))
+    let source = NSMutableAttributedString(string: "x\nTe\u{ad}st", attributes: [.font: font])
+    source.addAttribute(.foregroundColor, value: UIColor.red, range: NSRange(2..<5))
+    let substringFrame = STUTextFrame(
+      STUShapedString(source, defaultBaseWritingDirection: .leftToRight),
+      stringRange: NSRange(2..<7), size: CGSize(width: typographicWidth("Test") - 1, height: 100),
+      displayScale: displayScale)
+    #expect(substringFrame.lines[0].hasInsertedHyphen)
+    #expect(substringFrame.attributes(at: hyphenIndex)?[.foregroundColor] as? UIColor == .red)
+    #expect(
+      substringFrame.imageBounds(for: hyphenIndex..<indexAfterHyphen, frameOrigin: .zero).width > 0)
     let hs = STUTextHighlightStyle { b in
       b.setUnderlineStyle(.single, color: nil)
       b.textColor = .red

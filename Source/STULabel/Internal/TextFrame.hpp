@@ -233,7 +233,8 @@ struct TextFrame : STUTextFrameData {
     return normalize(index) != none;
   }
 
-  TextFrameIndex index(IndexInOriginalString, IndexInTruncationToken) const;
+  /// A missing token offset maps an exclusive range end to the end of an overlapping token.
+  TextFrameIndex index(IndexInOriginalString, Optional<IndexInTruncationToken>) const;
 
   TextFrameIndex index(IndexInTruncatedString) const;
 

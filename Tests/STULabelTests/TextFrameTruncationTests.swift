@@ -59,6 +59,31 @@ struct TruncationTests {
     return textFrame(string, font: font, width: width).layoutBounds.size.width
   }
 
+  @Test
+  func matchingLinkSplitByMiddleTruncation() throws {
+    let text = NSAttributedString(
+      string: "abcdefghijklmnopqrstuvwxyz", attributes: [.font: font, .link: "source"])
+    let token = NSAttributedString(string: "…", attributes: [.font: font, .link: "token"])
+    let frame = textFrame(
+      text, width: 100, maxLineCount: 1, lastLineTruncationMode: .middle, truncationToken: token)
+    let links = frame.rectsForAllLinksInTruncatedString(frameOrigin: .zero)
+    try #require(links.count == 3)
+    let prefix = links[0]
+    let suffix = links[2]
+    #expect(
+      links.link(
+        matchingAttributeValue: "source", rangeInOriginalString: NSRange(0..<1),
+        rangeInTruncatedString: suffix.rangeInTruncatedString) === suffix)
+    #expect(
+      links.link(
+        matchingAttributeValue: "source", rangeInOriginalString: NSRange(25..<26),
+        rangeInTruncatedString: prefix.rangeInTruncatedString) === prefix)
+    #expect(
+      links.link(
+        matchingAttributeValue: "source", rangeInOriginalString: NSRange(25..<26),
+        rangeInTruncatedString: links[1].rangeInTruncatedString) === prefix)
+  }
+
   func image(_ textFrame: STUTextFrame) -> UIImage {
     let bounds = ceilToScale(textFrame.layoutBounds, displayScale).insetBy(-1)
     return createImage(
@@ -124,6 +149,12 @@ struct TruncationTests {
         NSAttributedString(string: "Test…", attributes: [.font: font])))
     #expect(f.rangeInOriginalString == NSRange(0..<7))
     #expect(f.rangeOfLastTruncationToken == f.range(forRangeInTruncatedString: NSRange(4..<5)))
+    let prefix = f.range(forRangeInTruncatedString: NSRange(0..<4))
+    #expect(f.range(forRangeInOriginalString: NSRange(0..<4)) == prefix)
+    #expect(f.rangeInOriginalString(for: prefix) == NSRange(0..<4))
+    let tokenStart = prefix.upperBound
+    #expect(f.rangeInOriginalString(for: tokenStart..<tokenStart) == NSRange(4..<4))
+    #expect(f.range(forRangeInOriginalString: NSRange(4..<5)) == f.rangeOfLastTruncationToken)
     let paras = f.paragraphs
     #expect(paras[0].rangeInOriginalString == NSRange(0..<7))
     #expect(paras[0].excisedRangeInOriginalString == NSRange(4..<7))

@@ -276,7 +276,7 @@ ShouldStop TextFrameLine::forEachStyledGlyphSpan(
     STU_DEBUG_ASSERT(this->hasInsertedHyphen && _hyphenRunIndex >= 0);
     bool isOverridden = false;
     if (STU_UNLIKELY(styleOverride)) {
-      const TextFrameCompactIndex hyphenIndex{this->rangeInOriginalString.end - 1, IsIndexOfInsertedHyphen{true}};
+      const TextFrameCompactIndex hyphenIndex{this->rangeInTruncatedString.end - 1, IsIndexOfInsertedHyphen{true}};
       if (styleOverride->drawnRange.contains(hyphenIndex)) {
         isOverridden = styleOverride->overrideRange.contains(hyphenIndex);
         if (isOverridden) {
