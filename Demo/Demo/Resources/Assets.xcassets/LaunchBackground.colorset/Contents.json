@@ -6,19 +6,6 @@
         "reference" : "systemGroupedBackgroundColor"
       },
       "idiom" : "universal"
-    },
-    {
-      "appearances" : [
-        {
-          "appearance" : "luminosity",
-          "value" : "dark"
-        }
-      ],
-      "color" : {
-        "platform" : "visionos",
-        "reference" : "systemGroupedBackgroundColor"
-      },
-      "idiom" : "universal"
     }
   ],
   "info" : {
