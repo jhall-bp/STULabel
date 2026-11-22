@@ -674,6 +674,7 @@ static void initCommon(STULabel *self)
 
 - (void)setDelegate:(nullable id<STULabelDelegate>)delegate
 {
+  _textFrameAccessibilityElement = nil;
   _delegate = delegate;
 
   if (!delegate) {
@@ -983,17 +984,17 @@ static STULabelBaselinesLayoutGuide *baselinesLayoutGuide(STULabel *__unsafe_unr
                     separateParagraphs:separateParagraphs
                   separateLinkElements:_bits.accessibilityElementSeparatesLinkElements
                        isDraggableLink:^bool(STUTextRange range __unused, id linkValue, CGPoint point) {
-                         if (!isEnabled)
+                         if (!isEnabled || !self->_bits.dragInteractionEnabled)
                            return false;
                          if (!delegateRespondsToLinkCanBeDragged && !delegateRespondsToDragItemForLink) {
                            return isDefaultDraggableLinkValue(linkValue);
                          }
                          if (STUTextLink *const link = [links linkClosestToPoint:point maxDistance:0]) {
-                           if (delegateRespondsToLinkCanBeDragged) {
-                             return [delegate label:self link:link canBeDraggedFromPoint:point];
-                           } else {
-                             return [delegate label:self dragItemForLink:link] != nil;
-                           }
+                           if (delegateRespondsToLinkCanBeDragged &&
+                               ![delegate label:self link:link canBeDraggedFromPoint:point])
+                             return false;
+                           return delegateRespondsToDragItemForLink ? [delegate label:self dragItemForLink:link] != nil
+                                                                  : isDefaultDraggableLinkValue(linkValue);
                          }
                          return false;
                        }
@@ -1595,10 +1596,12 @@ static void initializeDragInteraction(STULabel *self)
   return _bits.dragInteractionEnabled;
 }
 
-STU_INLINE // Called by -[STULabelDragInteraction setEnabled:].
-    void STULabelSetBitsDragInterationEnabled(STULabel *self, bool dragInterationEnabled)
+static void setDragInteractionEnabled(STULabel *self, bool enabled)
 {
-  self->_bits.dragInteractionEnabled = dragInterationEnabled;
+  if (self->_bits.dragInteractionEnabled != enabled) {
+    self->_bits.dragInteractionEnabled = enabled;
+    self->_textFrameAccessibilityElement = nil;
+  }
 }
 
 - (void)setDragInteractionEnabled:(bool)enabled
@@ -1606,7 +1609,7 @@ STU_INLINE // Called by -[STULabelDragInteraction setEnabled:].
   if (_bits.dragInteractionEnabled == enabled)
     return;
   if (!_dragInteraction) {
-    _bits.dragInteractionEnabled = enabled;
+    setDragInteractionEnabled(self, enabled);
     if (enabled && (_textFrameFlags & STUTextFrameHasLink)) {
       initializeDragInteraction(self);
     }
@@ -2436,7 +2439,7 @@ STUTextFrameWithOrigin STULabelGetTextFrameWithOrigin(STULabel *self)
 - (void)setEnabled:(BOOL)enabled
 {
   if (stu_label) {
-    STULabelSetBitsDragInterationEnabled(stu_label, enabled);
+    setDragInteractionEnabled(stu_label, enabled);
   }
   [super setEnabled:enabled];
 }

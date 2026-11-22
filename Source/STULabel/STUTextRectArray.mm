@@ -402,11 +402,8 @@ STUIndexAndDistance STUTextRectArrayFindRectClosestToPoint(const STUTextRectArra
   if (d.data) {
     const STUTextRectArrayData &data = *d.data;
     const Int rectCount = data.rectCount;
-    if (!(maxDistance >= 0)) {
-      maxDistance = 0;
-    }
     const CGFloat maxSquaredDistance = maxDistance * maxDistance;
-    if (rectCount > 0 && data.bounds.squaredDistanceTo(point) <= maxSquaredDistance) {
+    if (rectCount > 0 && maxDistance >= 0 && data.bounds.squaredDistanceTo(point) <= maxSquaredDistance) {
       Int minIndex = 0;
       Float64 minSquaredDistance = rectAtIndex(data, 0).squaredDistanceTo(point);
       for (Int i = 1; i < rectCount; ++i) {

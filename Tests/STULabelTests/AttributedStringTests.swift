@@ -46,7 +46,7 @@ struct AttributedStringTests {
     let label = STULabel(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
     label.attributedText = restored
     label.layer.display()
-    let element = try #require(label.accessibilityElement.accessibilityElements.first as? UIAccessibilityElement)
+    let element = try #require(firstAccessibilitySubelement(of: label.accessibilityElement))
     #expect(element.accessibilityLabel == "Link starstar")
     #expect(label.links.count == 1)
     #expect(label.links[0].rangeInOriginalString == NSRange(location: 0, length: 4))

@@ -6,6 +6,10 @@ import STULabelSwift
 
 typealias StringAttributes = [NSAttributedString.Key: Any]
 
+func firstAccessibilitySubelement(of container: UIAccessibilityElement) -> UIAccessibilityElement? {
+  container.accessibilityElements?.first as? UIAccessibilityElement
+}
+
 extension NSAttributedString {
   convenience init(_ strings: [(String, StringAttributes)], _ attributes: StringAttributes = [:]) {
     let string = NSMutableAttributedString()

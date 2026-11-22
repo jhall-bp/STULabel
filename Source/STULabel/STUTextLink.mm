@@ -356,6 +356,8 @@ STUTextLinkArrayWithTextFrameOrigin *__nonnull STUTextLinkArrayCreateWithTextFra
 static Optional<Int>
 indexOfLinkClosestToPoint(const STUTextLinkArrayWithOriginalTextFrameOrigin *self, CGPoint point, CGFloat maxDistance)
 {
+  if (!(maxDistance >= 0))
+    return none;
   const ArrayRef<STUTextLink * __unsafe_unretained> array = links(self);
   const Range<Int> indexRange = verticalSearchTable(self).indexRange(
       {narrow_cast<Float32>(point.y - maxDistance), narrow_cast<Float32>(point.y + maxDistance)});
@@ -376,31 +378,22 @@ static Optional<Int> indexOfLinkMatching(const STUTextLinkArrayWithOriginalTextF
                                          Range<Int32> rangeInTruncatedString)
 {
   const ArrayRef<STUTextLink * __unsafe_unretained> array = links(self);
-  const Range<Int> indexRange = {
-      binarySearchFirstIndexWhere(
-          array, [&](const STUTextLink *p) { return p->_rangeInOriginalString.end > rangeInOriginalString.start; })
-          .indexOrArrayCount,
-      binarySearchFirstIndexWhere(array, [&](const STUTextLink *p) {
-        return p->_rangeInOriginalString.start >= rangeInOriginalString.end;
-      }).indexOrArrayCount};
-  Optional<Int> index = none;
-  for (const Int i : indexRange.iter()) {
-    STUTextLink &other = *array[i];
-    if (!rangeInOriginalString.overlaps(other._rangeInOriginalString))
-      continue;
-    if (!equal(attributeValue, other._linkAttributeValue))
-      continue;
-    // We look for a link with a matching range in the truncated string.
-    if (rangeInTruncatedString.overlaps(other._rangeInTruncatedString)) {
+  const auto matchesOriginal = [&](const STUTextLink *link) {
+    return rangeInOriginalString.overlaps(link->_rangeInOriginalString) &&
+           equal(attributeValue, link->_linkAttributeValue);
+  };
+  // Only the truncated ranges are ordered. A token can split one source link into two.
+  const Int first = binarySearchFirstIndexWhere(array, [&](const STUTextLink *link) {
+    return link->_rangeInTruncatedString.end > rangeInTruncatedString.start;
+  }).indexOrArrayCount;
+  for (Int i = first; i < array.count(); ++i) {
+    const STUTextLink *link = array[i];
+    if (!rangeInTruncatedString.overlaps(link->_rangeInTruncatedString))
+      break;
+    if (matchesOriginal(link))
       return i;
-    }
-    // If we can't find such a link, we also accept the first link with a matching range in
-    // the original string.
-    if (!index) {
-      index = i;
-    }
   }
-  return index;
+  return array.indexWhere(matchesOriginal);
 }
 
 Optional<Int> stu_label::indexOfMatchingLink(NSArray<STUTextLink *> *__unsafe_unretained array,

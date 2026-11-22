@@ -456,22 +456,22 @@ createLinkRotorForAccessibilityContainer(const NSObject *container, Range<UInt> 
     NSArray *const elements = weakContainer.accessibilityElements;
     if (elements.count < elementRange.end)
       return nil;
+    const bool forward = predicate.searchDirection == UIAccessibilityCustomRotorDirectionNext;
+    id const target = predicate.currentItem.targetElement;
+    // Sequential searches already have the index. VoiceOver can also resume at a different link.
     UInt index = currentIndex;
-    NSObject *currentElement = elements[index];
-    if (predicate.currentItem.targetElement == currentElement) {
-      if (predicate.searchDirection == UIAccessibilityCustomRotorDirectionNext) {
-        index += 1;
-      } else {
-        index -= 1; // May wrap around.
-      }
-      if (!elementRange.contains(index)) {
-        return nil;
-      }
+    if (elements[index] != target) {
+      index = target ? [elements indexOfObjectIdenticalTo:target inRange:NSRange(elementRange)] : NSNotFound;
+    }
+    if (index == NSNotFound) {
+      index = forward ? elementRange.start : elementRange.end - 1;
+    } else if (forward ? index == elementRange.end - 1 : index == elementRange.start) {
+      return nil;
     } else {
-      index = elementRange.start;
+      index = forward ? index + 1 : index - 1;
     }
     currentIndex = index;
-    currentElement = elements[index];
+    NSObject *const currentElement = elements[index];
     currentElement.isAccessibilityElement = true;
     return [[UIAccessibilityCustomRotorItemResult alloc] initWithTargetElement:currentElement targetRange:nil];
   };

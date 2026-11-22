@@ -14,6 +14,24 @@ private final class AccessibilityLinkDelegate: NSObject, STULabelDelegate {
 
 @MainActor
 struct AccessibilityLinkTests {
+  @Test
+  func dragDescriptorsFollowBothDragInteractionSetters() throws {
+    let label = STULabel(frame: CGRect(x: 0, y: 0, width: 200, height: 50))
+    label.attributedText = NSAttributedString(
+      string: "Link", attributes: [.link: URL(string: "https://example.com")!])
+    label.layer.display()
+    func hasDragDescriptor() throws -> Bool {
+      let element = try #require(firstAccessibilitySubelement(of: label.accessibilityElement))
+      return element.accessibilityDragSourceDescriptors?.isEmpty == false
+    }
+    label.dragInteractionEnabled = true
+    #expect(try hasDragDescriptor())
+    label.dragInteraction.isEnabled = false
+    #expect(try !hasDragDescriptor())
+    label.dragInteractionEnabled = true
+    #expect(try hasDragDescriptor())
+  }
+
   @Test(arguments: [CGFloat(130), 300])
   func rtlLinksKeepTheirRangesAndActivationAcrossStyleChanges(width: CGFloat) throws {
     let label = STULabel(frame: CGRect(x: 0, y: 0, width: width, height: 200))
@@ -37,12 +55,15 @@ struct AccessibilityLinkTests {
     label.delegate = delegate
     label.layer.display()
     try #require(label.links.count == words.count)
-    let textElement = try #require(
-      label.accessibilityElement.accessibilityElements.first as? UIAccessibilityElement)
+    let textElement = try #require(firstAccessibilitySubelement(of: label.accessibilityElement))
     let rotor = try #require(textElement.accessibilityCustomRotors?.first)
     let predicate = UIAccessibilityCustomRotorSearchPredicate()
+    predicate.searchDirection = .previous
+    let last = try #require(rotor.itemSearchBlock(predicate))
+    #expect((last.targetElement as? UIAccessibilityElement)?.accessibilityLabel == words.last)
     predicate.searchDirection = .next
 
+    var results: [UIAccessibilityCustomRotorItemResult] = []
     for index in words.indices {
       let link = label.links[index]
       #expect(link.rangeInOriginalString == ranges[index])
@@ -50,9 +71,12 @@ struct AccessibilityLinkTests {
       for rectIndex in 0..<link.rectCount {
         let rect = link.rect(at: rectIndex)
         let point = CGPoint(x: rect.midX, y: rect.midY)
+        #expect(link.findRect(closestTo: point, maxDistance: -1) == nil)
+        #expect(label.links.link(closestTo: point, maxDistance: -1) == nil)
         #expect(label.links.link(closestTo: point, maxDistance: 0)?.linkAttribute as? URL == urls[index])
       }
       let result = try #require(rotor.itemSearchBlock(predicate))
+      results.append(result)
       let element = try #require(result.targetElement as? UIAccessibilityElement)
       #expect(element.accessibilityLabel == words[index])
       #expect(element.accessibilityActivate())
@@ -62,6 +86,12 @@ struct AccessibilityLinkTests {
       #expect(label.links.link(closestTo: point, maxDistance: 0)?.linkAttribute as? URL == urls[index])
       predicate.currentItem = result
     }
+    #expect(rotor.itemSearchBlock(predicate) == nil)
+    predicate.currentItem = results[0]
+    let resumed = try #require(rotor.itemSearchBlock(predicate))
+    #expect((resumed.targetElement as? UIAccessibilityElement)?.accessibilityLabel == words[1])
+    predicate.searchDirection = .previous
+    predicate.currentItem = results[0]
     #expect(rotor.itemSearchBlock(predicate) == nil)
   }
 
@@ -78,8 +108,7 @@ struct AccessibilityLinkTests {
     let delegate = AccessibilityLinkDelegate()
     label.delegate = delegate
     label.layer.display()
-    let element = try #require(
-      label.accessibilityElement.accessibilityElements.first as? UIAccessibilityElement)
+    let element = try #require(firstAccessibilitySubelement(of: label.accessibilityElement))
     let oldFrame = element.accessibilityFrame
 
     label.bounds.size.height = 250
