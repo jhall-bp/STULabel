@@ -649,9 +649,9 @@ static void addRunDelegatesIfNecessary(NSAttributedString *__unsafe_unretained a
                         attributes = [newAttributedString attributesAtIndex:index - 1 effectiveRange:nil];
                       } else {
                         __block UInt indexAfterAttachments = 0;
-                        [newAttributedString
+                        [self
                             enumerateAttribute:STUAttachmentAttributeName
-                                       inRange:Range{stringRange.length, length}
+                                       inRange:Range{NSMaxRange(stringRange), length}
                                        options:NSAttributedStringEnumerationLongestEffectiveRangeNotRequired
                                     usingBlock:^(id attachmentValue, NSRange range, BOOL *shouldStop) {
                                       if (!attachmentValue) {
@@ -660,7 +660,7 @@ static void addRunDelegatesIfNecessary(NSAttributedString *__unsafe_unretained a
                                       }
                                     }];
                         if (indexAfterAttachments != 0) {
-                          attributes = [newAttributedString attributesAtIndex:indexAfterAttachments effectiveRange:nil];
+                          attributes = [self attributesAtIndex:indexAfterAttachments effectiveRange:nil];
                         } else {
                           NSMutableDictionary<NSAttributedStringKey, id> *const mutableAttributes =
                               [[self attributesAtIndex:stringRange.location effectiveRange:nil] mutableCopy];

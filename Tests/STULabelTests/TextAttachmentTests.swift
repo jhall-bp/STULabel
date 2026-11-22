@@ -42,6 +42,28 @@ struct TextAttachmentTests {
   let font = UIFont(name: "HelveticaNeue", size: 20)!
 
   @Test
+  func drawsAttachmentWhenOnlyItsOverhangIsVisible() throws {
+    let size = CGSize(width: 12, height: 48)
+    let attachment = STUImageTextAttachment(
+      image: createTestImage(size), imageSize: size, verticalOffset: 0,
+      padding: UIEdgeInsets(top: -24, left: 0, bottom: 0, right: 0),
+      leading: 0, stringRepresentation: nil)
+    let frame = STUTextFrame(
+      STUShapedString(NSAttributedString(stu_attachment: attachment)),
+      size: CGSize(width: 100, height: 100), displayScale: 1)
+    let baseline = try #require(frame.lines.first).baselineOrigin
+    let context = try #require(stu_createCGBitmapContext(widthInPixels: 4, heightInPixels: 4))
+    let bytes = try #require(context.data)
+    let count = context.bytesPerRow * context.height
+    let before = Data(bytes: bytes, count: count)
+
+    // Only the top of the image intersects the bitmap. The line and its baseline are below it.
+    let origin = CGPoint(x: -baseline.x, y: size.height - baseline.y - 2)
+    frame.draw(at: origin, in: context, contextBaseCTM_d: 1, pixelAlignBaselines: false)
+    #expect(Data(bytes: bytes, count: count) != before)
+  }
+
+  @Test
   func `Initializer and encoding`() throws {
     let attachment = STUTextAttachment(
       width: 1.25, ascent: 2, descent: 3, leading: 4,
@@ -468,6 +490,13 @@ struct TextAttachmentTests {
       #expect(
         string.stu_attributedStringByReplacingSTUAttachmentsWithStringRepresentations()
           .isEqual(NSAttributedString()))
+    }
+    do {
+      let string = NSMutableAttributedString(attributedString: attachment(nil))
+      string.append(attachment("label"))
+      string.append(NSAttributedString(string: " text", attributes: [.font: font]))
+      let result = string.stu_attributedStringByReplacingSTUAttachmentsWithStringRepresentations()
+      #expect(result.isEqual(NSAttributedString(string: "label text", attributes: [.font: font])))
     }
     do {
       let string = NSMutableAttributedString()

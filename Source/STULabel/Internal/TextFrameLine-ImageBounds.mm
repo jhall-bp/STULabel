@@ -121,6 +121,16 @@ static Rect<Float64> boundsEnlargedByRunNonUnderlineDecorationBounds(Rect<Float6
   return bounds;
 }
 
+template <typename T> requires isOneOf<T, CGFloat, Float64>
+static Rect<T> getTextAttachmentRunImageBoundsLLO(Range<T> x,
+                                                  CGFloat baselineOffset,
+                                                  const STUTextAttachment *__unsafe_unretained attachment)
+{
+  return {
+      Range{x.start + attachment->_imageBounds.x.start, x.end + (attachment->_imageBounds.x.end - attachment->_width)},
+      baselineOffset + -1 * attachment->_imageBounds.y};
+}
+
 namespace detail {
 
 void adjustFastTextFrameLineBoundsToAccountForDecorationsAndAttachments(TextFrameLine &line,
@@ -134,11 +144,7 @@ void adjustFastTextFrameLineBoundsToAccountForDecorationsAndAttachments(TextFram
         mask, none, [&](const StyledGlyphSpan &span, const TextStyle &style, const Range<Float64> x) {
           Rect<Float64> r;
           if (const auto attachmentInfo = style.attachmentInfo(); STU_UNLIKELY(attachmentInfo)) {
-            const STUTextAttachment *__unsafe_unretained const attachment = attachmentInfo->attribute;
-            r = attachment->_imageBounds;
-            r.x.start += x.start; // TODO: review
-            r.x.end += x.end;
-            r.x.end -= attachment->_width;
+            r = getTextAttachmentRunImageBoundsLLO(x, style.baselineOffset(), attachmentInfo->attribute);
           } else {
             r = Rect{x, fastBoundsYLLO};
           }
@@ -160,16 +166,6 @@ void adjustFastTextFrameLineBoundsToAccountForDecorationsAndAttachments(TextFram
 }
 
 } // namespace detail
-
-template <typename T> requires isOneOf<T, CGFloat, Float64>
-static Rect<T> getTextAttachmentRunImageBoundsLLO(Range<T> x,
-                                                  CGFloat baselineOffset,
-                                                  const STUTextAttachment *__unsafe_unretained attachment)
-{
-  return {
-      Range{x.start + attachment->_imageBounds.x.start, x.end + (attachment->_imageBounds.x.end - attachment->_width)},
-      baselineOffset + -1 * attachment->_imageBounds.y};
-}
 
 struct LineImageBounds
 {
