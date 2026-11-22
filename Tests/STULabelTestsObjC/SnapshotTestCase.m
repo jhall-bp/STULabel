@@ -4,12 +4,9 @@
 
 #import <Accelerate/Accelerate.h>
 
-#import <tgmath.h>
-
 static CGColorSpaceRef sRGB;
 static CGColorSpaceRef grayGamma2_2;
 static CGColorSpaceRef displayP3;
-static CGColorSpaceRef extendedSRGB;
 
 static void initStaticColorSpacesOnce()
 {
@@ -18,7 +15,6 @@ static void initStaticColorSpacesOnce()
     sRGB = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     grayGamma2_2 = CGColorSpaceCreateWithName(kCGColorSpaceGenericGrayGamma2_2);
     displayP3 = CGColorSpaceCreateWithName(kCGColorSpaceDisplayP3);
-    extendedSRGB = CGColorSpaceCreateWithName(kCGColorSpaceExtendedSRGB);
   });
 }
 
@@ -64,8 +60,6 @@ static NSString *escapeFilename(NSString *fileName)
 - (void)setUp
 {
   self.shouldRecordSnapshotsInsteadOfCheckingThem = false;
-  self.shouldUseExtendedColorSpace = false;
-  self.shouldUseDrawViewHierarchyInRect = false;
   [super setUp];
 }
 
@@ -93,224 +87,10 @@ static NSString *escapeFilename(NSString *fileName)
 // For violated preconditions and errors that occur while we check the image:
 #define reportError(format, ...) reportFailureOrError(false, format, ##__VA_ARGS__)
 
-- (UIImage *)stu_drawImageWithSize:(CGSize)size scale:(CGFloat)scale block:(bool (^)(void))block
-{
-  assert(scale > 0);
-  const CGSize sizeInPixels = {round(size.width * scale), round(size.height * scale)};
-  if (!(0 < sizeInPixels.width)) {
-    reportFailure(@"The layer must have a positive width.");
-    return nil;
-  }
-  if (!(sizeInPixels.width < (1 << 30))) {
-    reportFailure(@"The layer's width in pixels must be less than 2^30.");
-    return nil;
-  }
-  if (!(0 < sizeInPixels.height)) {
-    reportFailure(@"The layer must have a positive height.");
-    return nil;
-  }
-  if (!(sizeInPixels.height < (1 << 30))) {
-    reportFailure(@"The layer's height in pixels must be less than 2^30.");
-    return nil;
-  }
-
-  CGColorSpaceRef colorSpace;
-  size_t bitsPerComponent;
-  CGBitmapInfo bitmapInfo;
-  if (self.shouldUseExtendedColorSpace) {
-    colorSpace = extendedSRGB;
-    bitsPerComponent = 16;
-    bitmapInfo = kCGBitmapFloatComponents | kCGImageByteOrder16Little | kCGImageAlphaPremultipliedLast; // RGBA16
-  } else {
-    colorSpace = sRGB;
-    bitsPerComponent = 8;
-    bitmapInfo = kCGBitmapByteOrder32Little | kCGImageAlphaPremultipliedFirst; // BGRA8
-  }
-  const CGContextRef context = CGBitmapContextCreate(
-      nil, (size_t)sizeInPixels.width, (size_t)sizeInPixels.height, bitsPerComponent, 0, colorSpace, bitmapInfo);
-  if (!context) {
-    reportError(@"CGBitmapContextCreate failed");
-    return nil;
-  }
-  CGContextConcatCTM(context, (CGAffineTransform){.a = scale, .d = -scale, .ty = sizeInPixels.height});
-  UIGraphicsPushContext(context);
-  if (!block()) {
-    return nil;
-  }
-  CGImageRef const cgImage = CGBitmapContextCreateImage(context);
-  if (!cgImage) {
-    reportError(@"CGBitmapContextCreateImage failed");
-  }
-  CGContextRelease(context);
-  UIImage *const image = [[UIImage alloc] initWithCGImage:cgImage scale:scale orientation:UIImageOrientationUp];
-  CFRelease(cgImage);
-  return image;
-}
-
-- (void)checkSnapshotOfView:(UIView *)view
-              inWindowScene:(UIWindowScene *)windowScene
-             testNameSuffix:(NSString *)testNameSuffix
-               testFilePath:(const char *)testFilePath
-               testFileLine:(size_t)testFileLine
-{
-  [self checkSnapshotOfView:view
-              inWindowScene:windowScene
-              contentsScale:0
-         beforeLayoutAction:nil
-             testNameSuffix:testNameSuffix
-               testFilePath:testFilePath
-               testFileLine:testFileLine];
-}
-
-- (void)checkSnapshotOfView:(UIView *)view
-              inWindowScene:(UIWindowScene *)windowScene
-              contentsScale:(CGFloat)contentsScale
-         beforeLayoutAction:(nullable void(NS_NOESCAPE ^)(void))beforeLayoutAction
-             testNameSuffix:(nullable NSString *)testNameSuffix
-               testFilePath:(const char *)testFilePath
-               testFileLine:(size_t)testFileLine
-{
-  _testFilePath = testFilePath;
-  _testFileLine = testFileLine;
-
-  @autoreleasepool {
-    UIWindow *window = view.window;
-    if ([view isKindOfClass:UIWindow.class]) {
-      window = (UIWindow *)view;
-    }
-    if (window && window.windowScene != windowScene) {
-      reportError(@"The snapshot view belongs to a different window scene");
-      return;
-    }
-
-    const bool didHostView = window == nil;
-    if (didHostView) {
-      window = [[UIWindow alloc] initWithWindowScene:windowScene];
-      window.rootViewController = [UIViewController new];
-      window.hidden = false;
-
-      UIView *const hostView = window.rootViewController.view;
-      [hostView addSubview:view];
-      if (!view.translatesAutoresizingMaskIntoConstraints) {
-        [NSLayoutConstraint activateConstraints:@[
-          [view.centerXAnchor constraintEqualToAnchor:hostView.centerXAnchor],
-          [view.centerYAnchor constraintEqualToAnchor:hostView.centerYAnchor]
-        ]];
-      }
-    }
-    if (contentsScale > 0) {
-      view.contentScaleFactor = contentsScale;
-    }
-    if (beforeLayoutAction) {
-      beforeLayoutAction();
-    }
-
-    [window layoutIfNeeded];
-    [view layoutIfNeeded];
-
-    const CGRect bounds = view.bounds;
-    const CGFloat scale = contentsScale > 0 ? contentsScale : window.traitCollection.displayScale;
-    UIImage *const image = [self stu_drawImageWithSize:bounds.size
-                                                 scale:scale
-                                                 block:^bool() {
-                                                   if (self->_shouldUseDrawViewHierarchyInRect) {
-                                                     if (![view drawViewHierarchyInRect:bounds
-                                                                     afterScreenUpdates:true]) {
-                                                       reportError(@"drawViewHierarchyInRect failed");
-                                                       return false;
-                                                     }
-                                                   } else {
-                                                     [view.layer renderInContext:UIGraphicsGetCurrentContext()];
-                                                   }
-                                                   return true;
-                                                 }];
-
-    if (didHostView) {
-      [view removeFromSuperview];
-    }
-
-    if (image) {
-      [self checkSnapshotImage:image
-                testNameSuffix:testNameSuffix
-                  testFilePath:testFilePath
-                  testFileLine:testFileLine
-                referenceImage:nil];
-    }
-  } // autoreleasepool
-}
-
-- (void)checkSnapshotOfLayer:(CALayer *)layer
-               inWindowScene:(UIWindowScene *)windowScene
-              testNameSuffix:(NSString *)testNameSuffix
-                testFilePath:(const char *)testFilePath
-                testFileLine:(size_t)testFileLine
-{
-  [self checkSnapshotOfLayer:layer
-               inWindowScene:windowScene
-               contentsScale:0
-          beforeLayoutAction:nil
-              testNameSuffix:testNameSuffix
-                testFilePath:testFilePath
-                testFileLine:testFileLine];
-}
-
-- (void)checkSnapshotOfLayer:(CALayer *)layer
-               inWindowScene:(UIWindowScene *)windowScene
-               contentsScale:(CGFloat)contentsScale
-          beforeLayoutAction:(nullable void(NS_NOESCAPE ^)(void))beforeLayoutAction
-              testNameSuffix:(nullable NSString *)testNameSuffix
-                testFilePath:(const char *)testFilePath
-                testFileLine:(size_t)testFileLine
-{
-  _testFilePath = testFilePath;
-  _testFileLine = testFileLine;
-
-  @autoreleasepool {
-    if (layer.superlayer) {
-      reportError(@"The snapshot layer must not already have a superlayer");
-      return;
-    }
-
-    UIWindow *const window = [[UIWindow alloc] initWithWindowScene:windowScene];
-    window.rootViewController = [UIViewController new];
-    window.hidden = false;
-    [window.rootViewController.view.layer addSublayer:layer];
-
-    if (contentsScale > 0) {
-      layer.contentsScale = contentsScale;
-    }
-    if (beforeLayoutAction) {
-      beforeLayoutAction();
-    }
-
-    [layer.superlayer layoutIfNeeded];
-
-    const CGRect bounds = layer.bounds;
-    const CGFloat scale = contentsScale > 0 ? contentsScale : window.traitCollection.displayScale;
-    UIImage *const image = [self stu_drawImageWithSize:bounds.size
-                                                 scale:scale
-                                                 block:^bool() {
-                                                   [layer renderInContext:UIGraphicsGetCurrentContext()];
-                                                   return true;
-                                                 }];
-
-    [layer removeFromSuperlayer];
-
-    if (image) {
-      [self checkSnapshotImage:image
-                testNameSuffix:testNameSuffix
-                  testFilePath:testFilePath
-                  testFileLine:testFileLine
-                referenceImage:nil];
-    }
-  } // autoreleasepool
-}
-
 - (void)checkSnapshotImage:(UIImage *)image
             testNameSuffix:(NSString *)suffix
               testFilePath:(const char *)testFilePath
               testFileLine:(size_t)testFileLine
-            referenceImage:(nullable UIImage *)referenceImage
 {
   _testFilePath = testFilePath;
   _testFileLine = testFileLine;
@@ -353,25 +133,14 @@ static NSString *escapeFilename(NSString *fileName)
                      " shouldRecordSnapshotsInsteadOfCheckingThem set to false!");
       return;
     }
-    if (!referenceImage) {
-      if (![_fileManager fileExistsAtPath:path]) {
-        reportError(@"Missing snapshot image at '%@'. Did you forget to record a reference snapshot"
-                     " by running the test with shouldRecordSnapshotsInsteadOfCheckingThem set to"
-                     " true?",
-                    path);
-        return;
-      }
-      referenceImage = [self stu_loadPNGImageAtPath:path];
-    }
-    const CGFloat imageScale = referenceImage.scale;
-    const CGFloat referenceImageScale = referenceImage.scale;
-    if (imageScale != referenceImageScale) {
-      reportFailure(@"The scale of the snapshot image (%f) is different from the scale of the"
-                     " reference image (%f)",
-                    image.scale,
-                    referenceImageScale);
+    if (![_fileManager fileExistsAtPath:path]) {
+      reportError(@"Missing snapshot image at '%@'. Did you forget to record a reference snapshot"
+                   " by running the test with shouldRecordSnapshotsInsteadOfCheckingThem set to"
+                   " true?",
+                  path);
       return;
     }
+    UIImage *const referenceImage = [self stu_loadPNGImageAtPath:path];
     const CGImageRef cgImage = image.CGImage;
     const CGImageRef cgReferenceImage = referenceImage.CGImage;
     const size_t width = CGImageGetWidth(cgReferenceImage);
@@ -383,7 +152,7 @@ static NSString *escapeFilename(NSString *fileName)
       if (!cgDiffImage) { // No difference.
         return;
       }
-      diffImage = [[UIImage alloc] initWithCGImage:cgDiffImage scale:imageScale orientation:UIImageOrientationUp];
+      diffImage = [[UIImage alloc] initWithCGImage:cgDiffImage scale:image.scale orientation:UIImageOrientationUp];
       CFRelease(cgDiffImage);
     }
     NSString *diffPath;
@@ -539,10 +308,15 @@ static UIImage *convertImageToFormatExactlyRepresentableAsPNG(UIImage *uiImage)
     fatalError(@"SnapshotTestCase image format conversion failed");
   }
   const CGImageRef newImage = vImageCreateCGImageFromBuffer(&buffer, &format, nil, nil, 0, &error);
+  free(buffer.data);
   if (!newImage) {
     fatalError(@"SnapshotTestCase image format conversion failed");
   }
-  return [[UIImage alloc] initWithCGImage:newImage scale:uiImage.scale orientation:uiImage.imageOrientation];
+  UIImage *const result = [[UIImage alloc] initWithCGImage:newImage
+                                                     scale:uiImage.scale
+                                               orientation:uiImage.imageOrientation];
+  CGImageRelease(newImage);
+  return result;
 }
 
 static bool imageDataIsEqual(size_t width,

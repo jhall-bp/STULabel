@@ -10,51 +10,14 @@ NS_ASSUME_NONNULL_BEGIN
 /// Must be set before one of the check... methods is called.
 @property (nonatomic, nullable) NSString *imageBaseDirectory;
 
-// All boolean properties are reset to false during each call to setUp.
-
 @property (nonatomic) bool shouldRecordSnapshotsInsteadOfCheckingThem;
 
-/// Does not affect checkSnapshotImage.
-@property (nonatomic) bool shouldUseExtendedColorSpace;
-
-/// Only affects checkSnapshotOfView
-@property (nonatomic) bool shouldUseDrawViewHierarchyInRect;
-
 - (void)setUp NS_REQUIRES_SUPER;
-
-- (void)checkSnapshotOfView:(UIView *)view
-              inWindowScene:(UIWindowScene *)windowScene
-             testNameSuffix:(nullable NSString *)testNameSuffix
-               testFilePath:(const char *)testFilePath
-               testFileLine:(size_t)testFileLine __attribute__((__availability__(swift, unavailable)));
-
-- (void)checkSnapshotOfView:(UIView *)view
-              inWindowScene:(UIWindowScene *)windowScene
-              contentsScale:(CGFloat)scale
-         beforeLayoutAction:(nullable void(NS_NOESCAPE ^)(void))beforeLayoutAction
-             testNameSuffix:(nullable NSString *)testNameSuffix
-               testFilePath:(const char *)testFilePath
-               testFileLine:(size_t)testFileLine NS_REFINED_FOR_SWIFT;
-
-- (void)checkSnapshotOfLayer:(CALayer *)CALayer
-               inWindowScene:(UIWindowScene *)windowScene
-              testNameSuffix:(nullable NSString *)testNameSuffix
-                testFilePath:(const char *)testFilePath
-                testFileLine:(size_t)testFileLine __attribute__((__availability__(swift, unavailable)));
-
-- (void)checkSnapshotOfLayer:(CALayer *)CALayer
-               inWindowScene:(UIWindowScene *)windowScene
-               contentsScale:(CGFloat)scale
-          beforeLayoutAction:(nullable void(NS_NOESCAPE ^)(void))beforeLayoutAction
-              testNameSuffix:(nullable NSString *)testNameSuffix
-                testFilePath:(const char *)testFilePath
-                testFileLine:(size_t)testFileLine NS_REFINED_FOR_SWIFT;
 
 - (void)checkSnapshotImage:(UIImage *)image
             testNameSuffix:(nullable NSString *)testNameSuffix
               testFilePath:(const char *)testFilePath
-              testFileLine:(size_t)testFileLine
-            referenceImage:(nullable UIImage *)referenceImage NS_REFINED_FOR_SWIFT;
+              testFileLine:(size_t)testFileLine;
 
 @end
 
@@ -63,18 +26,5 @@ NS_ASSUME_NONNULL_END
 #define PATH_RELATIVE_TO_CURRENT_SOURCE_FILE_DIR(path)                                                                 \
   [[[NSString stringWithUTF8String:__FILE__] stringByDeletingLastPathComponent] stringByAppendingPathComponent:(path)]
 
-#define CHECK_VIEW_SNAPSHOT(view, windowScene, testNameSuffixStringOrNil)                                              \
-  [self checkSnapshotOfView:(view)                                                                                     \
-              inWindowScene:(windowScene)testNameSuffix:(testNameSuffixStringOrNil)testFilePath:__FILE__               \
-               testFileLine:__LINE__]
-
-#define CHECK_LAYER_SNAPSHOT(layer, windowScene, testNameSuffixStringOrNil)                                            \
-  [self checkSnapshotOfLayer:(layer)                                                                                   \
-               inWindowScene:(windowScene)testNameSuffix:(testNameSuffixStringOrNil)testFilePath:__FILE__              \
-                testFileLine:__LINE__]
-
-#define CHECK_SNAPSHOT_IMAGE(image, testNameSuffixStringOrNil)                                                         \
-  [self checkSnapshotImage:(image)                                                                                     \
-            testNameSuffix:(testNameSuffixStringOrNil)testFilePath:__FILE__                                            \
-              testFileLine:__LINE__                                                                                    \
-            referenceImage:nil]
+#define CHECK_SNAPSHOT_IMAGE(image, suffix) \
+  [self checkSnapshotImage:(image) testNameSuffix:(suffix) testFilePath:__FILE__ testFileLine:__LINE__]
