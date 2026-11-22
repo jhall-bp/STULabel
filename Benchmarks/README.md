@@ -1,9 +1,9 @@
 # Release text layout measurements
 
-Select **STULabel-Release** and an iOS destination in Xcode, then run only
-`TextFrameLayoutBenchmarks/preshapedMultilingualLayout()`. The shared scheme enables
-`STU_LAYOUT_BENCHMARKS=1` and uses Release with coverage and debugger attachment disabled.
-The benchmark is skipped by the ordinary Debug scheme; explicitly enabling it in Debug reports an issue.
+Run `just benchmark 'TextFrameLayoutBenchmarks/preshapedMultilingualLayout()'` from the
+package root. The recipe selects Release and enables the benchmark in the test process.
+In Xcode, configure the package scheme's Test action to use Release and the
+[benchmark test plan](../STULabel-Release.xctestplan), then run only the selected method.
 Do not run other tests or background rendering while collecting timings.
 
 The Swift Testing benchmark shapes each string once, warms 500 layouts, then records
@@ -88,7 +88,7 @@ During measurement, Xcode's MCP result-bundle export repeatedly reported an inco
 bundle for the initial legacy Release scheme. The test processes themselves completed;
 the MCP live console supplied full sample output, passing suite summaries and exit
 code 0. Incomplete-bundle errors alone were never treated as successful runs.
-The committed scheme uses an explicit test plan; two successive benchmark runs
+The scheme used for that measurement had an explicit test plan. Two successive benchmark runs
 then exported complete result bundles successfully. Those final configuration
 verification runs are retained separately in the raw data and excluded from the
 five-run comparison table.

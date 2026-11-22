@@ -29,6 +29,6 @@ Validation on the final implementation:
 - Full Debug suite: **316 passed, 0 failed, 3 skipped**. The three skipped cases are opt-in benchmarks.
 - The existing Package.resolved contents were preserved.
 
-To repeat through Xcode MCP, select STULabel-Release (its test plan enables STU_LAYOUT_BENCHMARKS=1) and run RenderTaskBenchmarks/renderingAndCancellation() and RenderTaskBenchmarks/matchedPrerenderHandoff() separately with RunSomeTests. Retrieve STU_RENDER_BENCHMARK and STU_HANDOFF_BENCHMARK records using GetConsoleOutput. Keep the simulator and benchmark source identical across variants and avoid overlapping other Xcode work.
+To repeat from the package root, run `just benchmark 'RenderTaskBenchmarks/renderingAndCancellation()'` and `just benchmark 'RenderTaskBenchmarks/matchedPrerenderHandoff()'` separately. The test console contains the STU_RENDER_BENCHMARK and STU_HANDOFF_BENCHMARK records. Keep the simulator and benchmark source identical across variants and avoid overlapping other Xcode work.
 
 These are warm-cache simulator measurements, with two launches per variant; they do not establish strict zero overhead on every device or workload.

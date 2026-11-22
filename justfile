@@ -6,7 +6,6 @@ build_dir := "build"
 package_derived_data_dir := build_dir / "package"
 demo_derived_data_dir := build_dir / "demo"
 consumer_derived_data_dir := build_dir / "consumer"
-package_workspace := ".swiftpm/xcode/package.xcworkspace"
 package_scheme := "STULabel-Package"
 demo_project := "Demo/STULabel.xcodeproj"
 demo_scheme := "Demo"
@@ -15,7 +14,8 @@ consumer_scheme := "STULabelConsumer"
 unicode_version := "17.0.0"
 # Snapshot references use the iOS 27.0 font rasterizer; keep this runtime explicit.
 simulator_destination := env("SIMULATOR_DESTINATION", "platform=iOS Simulator,OS=27.0,name=iPhone 17")
-package_xcodebuild := "xcodebuild -workspace " + package_workspace + " -scheme " + package_scheme + " -quiet -derivedDataPath " + package_derived_data_dir
+package_command := "xcodebuild -scheme " + package_scheme + " -derivedDataPath " + package_derived_data_dir
+package_xcodebuild := package_command + " -quiet"
 demo_xcodebuild := "xcodebuild -project " + demo_project + " -scheme " + demo_scheme + " -quiet -derivedDataPath " + demo_derived_data_dir
 consumer_xcodebuild := "xcodebuild -workspace " + consumer_workspace + " -scheme " + consumer_scheme + " -quiet -derivedDataPath " + consumer_derived_data_dir
 xcode_build_settings := "CODE_SIGNING_ALLOWED=NO ONLY_ACTIVE_ARCH=NO"
@@ -29,23 +29,20 @@ default:
 format check="false":
     #!/bin/bash
 
+    roots=(Source Tests Demo/Demo Integration/PackageConsumer/Sources)
     if [[ "{{check}}" == "true" ]]; then
-        swift format lint --strict --recursive Source/ Tests/
-        swift_status=$?
-
-        find . \( -name '*.h' -o -name '*.m' -o -name '*.mm' -o -name '*.c' -o -name '*.cc' -o -name '*.cpp' \) \
-            -exec xcrun clang-format --dry-run --Werror {} +
-        clang_status=$?
+        swift_args=(lint --strict)
+        clang_args=(--dry-run --Werror)
     else
-        swift format --recursive --in-place Source/ Tests/
-        swift_status=$?
-
-        find . \( -name '*.h' -o -name '*.m' -o -name '*.mm' -o -name '*.c' -o -name '*.cc' -o -name '*.cpp' \) \
-            -exec xcrun clang-format -i {} +
-        clang_status=$?
+        swift_args=(--in-place)
+        clang_args=(-i)
     fi
 
-    (( swift_status == 0 && clang_status == 0 ))
+    swift format "${swift_args[@]}" --recursive Package.swift Integration/PackageConsumer/Package.swift "${roots[@]}"
+    swift_status=$?
+    find "${roots[@]}" -type f \( -name '*.h' -o -name '*.hpp' -o -name '*.m' -o -name '*.mm' -o -name '*.c' -o -name '*.cc' -o -name '*.cpp' \) \
+        -exec xcrun clang-format "${clang_args[@]}" {} +
+    (( $? == 0 && swift_status == 0 ))
 
 # Print the resolved Swift package manifest.
 package-graph:
@@ -91,7 +88,11 @@ test: build-for-testing
 
 # Run the complete suite except the two longest tests, for local iteration only.
 test-fast: build-for-testing
-    {{ package_xcodebuild }} -configuration Debug -destination '{{ simulator_destination }}' test-without-building -only-testing:STULabelTests -only-testing:STULabelTestsObjC -only-testing:STULabelTestsObjCNoARC -skip-testing:STULabelTestsObjC/NSStringRefTests/testGraphemeClusterBreakFinding -skip-testing:STULabelTests/ShapedStringTests/testCTTypesetterThreadSafety {{ xcode_build_settings }} {{ lto_flags }}
+    {{ package_xcodebuild }} -configuration Debug -destination '{{ simulator_destination }}' test-without-building -only-testing:STULabelTests -only-testing:STULabelTestsObjC -only-testing:STULabelTestsObjCNoARC -skip-testing:STULabelTestsObjC/NSStringRefTests/testUnicode17GraphemeClusterBreakFinding '-skip-testing:STULabelTests/ShapedStringTests/`CTTypesetter thread safety`()' {{ xcode_build_settings }} {{ lto_flags }}
+
+# Run a single opt-in Release benchmark. Pass its suite and test method.
+benchmark test_id:
+    TEST_RUNNER_STU_LAYOUT_BENCHMARKS=1 {{ package_command }} -configuration Release -destination '{{ simulator_destination }}' -parallel-testing-enabled NO -enableCodeCoverage NO '-only-testing:STULabelTests/{{ test_id }}' test {{ xcode_build_settings }} {{ lto_flags }}
 
 # Remove Xcode build products and test results.
 clean:

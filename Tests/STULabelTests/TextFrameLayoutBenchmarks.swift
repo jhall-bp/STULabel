@@ -2,7 +2,7 @@ import Foundation
 import STULabelSwift
 import Testing
 
-/// Run with the STULabel-Release scheme. Timings are observations, not machine-specific pass limits.
+/// Run with the Release benchmark recipe. Timings are observations, not machine-specific pass limits.
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["STU_LAYOUT_BENCHMARKS"] == "1"))
 struct TextFrameLayoutBenchmarks {

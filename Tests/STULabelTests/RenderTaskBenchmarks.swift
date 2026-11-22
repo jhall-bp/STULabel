@@ -3,7 +3,7 @@ import Foundation
 import STULabelSwift
 import Testing
 
-/// Run alone with STULabel-Release; compare repeated runs on the same simulator.
+/// Run alone with the Release benchmark recipe; compare repeated runs on the same simulator.
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["STU_LAYOUT_BENCHMARKS"] == "1"))
 struct RenderTaskBenchmarks {

@@ -105,11 +105,11 @@ The package uses required unsafe compiler flags to preserve the core's ARC/no-AR
 
 ### LLDB formatters
 
-The STULabel source contains an [LLDB Python script](STULabel/stu_label_lldb_formatters.py) that defines data formatters for various types defined by the library. If you find yourself stepping through STULabel code in Xcode, importing this script will improve your debugging experience.
+The STULabel source contains an [LLDB Python script](Source/STULabel/stu_label_lldb_formatters.py) that defines data formatters for various types defined by the library. If you find yourself stepping through STULabel code in Xcode, importing this script will improve your debugging experience.
   
 ## Running the tests
 
-For reproducible Release layout measurements, use the shared `STULabel-Release` scheme and follow [the benchmark instructions and recorded results](Benchmarks/README.md).
+For reproducible Release layout measurements, follow [the benchmark instructions and recorded results](Benchmarks/README.md).
 
 Open the package in Xcode, select the `STULabel-Package` scheme and **iPhone 17 (iOS 27.0)**, then run the tests. `just test` uses the same pinned destination and runs the Swift, Objective-C ARC, and Objective-C no-ARC targets.
 
@@ -143,7 +143,7 @@ The `UITableView` example in the Demo app lets you enable or disable async and p
 
 You can enable asynchronous rendering for `STULabel` views simply by setting the `displaysAsynchronously` property to true. 
 
-Doing the full text layout asynchronously is a bit more complicated, since you'll have to do it e.g. in a collection view prefetch handler and you need to know all the relevant layout parameters in advance in order to configure the [`STULabelPrerenderer`](STULabel/STULabelPrerenderer.h) object. 
+Doing the full text layout asynchronously is a bit more complicated, since you'll have to do it e.g. in a collection view prefetch handler and you need to know all the relevant layout parameters in advance in order to configure the [`STULabelPrerenderer`](Source/STULabel/STULabelPrerenderer.h) object.
 
 However, often you don't need to do the full layout on a background thread to achieve absolutely smooth scrolling with 60 or 120 FPS. Doing just the text shaping in advance, by constructing `STUShapedString` instances for the attributed strings that you want to display, and then configuring the label views the with the shaped strings instead of the attributed strings will already improve layout performance considerably.
 
@@ -193,13 +193,13 @@ The Auto Layout support for `UILabel` and `UITextView`  in UIKit makes extensive
     }
     ```
 
-    The `layoutIfNeeded()`  call ensures that all labels already have the correct width when `systemLayoutSizeFitting` is called. (When `UITableView` calls this method, the cell's width already matches `targetSize.width`. If it didn't, you could just [adjust the cell's bounds before calling `self.layoutIfNeeded`](Demo/AutoHeightTableViewCell.swift).)
+    The `layoutIfNeeded()`  call ensures that all labels already have the correct width when `systemLayoutSizeFitting` is called. (When `UITableView` calls this method, the cell's width already matches `targetSize.width`. If it didn't, you could just [adjust the cell's bounds before calling `self.layoutIfNeeded`](Demo/Demo/AutoHeightTableViewCell.swift).)
   
-- Returning a `STULabel` from an `viewForFirstBaselineLayout` or `viewForFirstBaselineLayout` property will not have the desired effect due to UIKit private API limitations. However, if you override `firstBaselineAnchor` and `lastBaselineAnchor` instead and pass on the respective anchors from the label subview, baseline constraints should work as expected.
+- To expose the baselines of a `STULabel` subview, override `firstBaselineAnchor` and `lastBaselineAnchor` and return the label’s corresponding anchors. UIKit’s private baseline handling limits what `viewForFirstBaselineLayout` and `viewForLastBaselineLayout` can provide for a custom label.
   
 - System spacing constraints created with APIs such as `constraint(equalToSystemSpacingBelow:multiplier:)` do not work properly with `STULabel` views because they rely on private UIKit behavior.
   
-  As a replacement for the vertical system spacing constraints, STULabel provides `NSLayoutYAxisAnchor` extension methods that allow you to create constraints relative to the exact line heights of the involved `STULabel` views, see [`NSLayoutAnchor+STULabelSpacing.overlay.swift`](STULabelSwift/NSLayoutAnchor+STULabelSpacing.overlay.swift) or [`NSLayoutAnchor+STULabelSpacing.h`](STULabel/NSLayoutAnchor+STULabelSpacing.h).
+  As a replacement for the vertical system spacing constraints, STULabel provides `NSLayoutYAxisAnchor` extension methods that allow you to create constraints relative to the exact line heights of the involved `STULabel` views, see [`NSLayoutAnchor+STULabelSpacing.overlay.swift`](Source/STULabelSwift/NSLayoutAnchor+STULabelSpacing.overlay.swift) or [`NSLayoutAnchor+STULabelSpacing.h`](Source/STULabel/NSLayoutAnchor+STULabelSpacing.h).
   
 ### Line height
 
