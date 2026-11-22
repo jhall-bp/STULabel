@@ -2,7 +2,7 @@
 
 #include "stu/NSFoundationSupport.hpp"
 
-#include "TestUtils.hpp"
+#import <XCTest/XCTest.h>
 
 #if __has_feature(objc_arc)
   #error This file should be compiled with -fno-objc-arc
@@ -10,10 +10,14 @@
 
 using namespace stu;
 
-TEST_CASE_START(NSFoundationSupportNoARCTests)
+@interface stu_NSFoundationSupportNoARCTests : XCTestCase
+@end
 
-TEST(RefCountTraits)
+@implementation stu_NSFoundationSupportNoARCTests
+
+- (void)testRefCountTraits
 {
+  self.continueAfterFailure = false;
   static_assert(isRefCountable<RemovePointer<CFArrayRef>>);
   static_assert(isRefCountable<NSArray>);
   const CFArrayRef obj = CFArrayCreateMutable(nullptr, 1, nullptr);
@@ -29,4 +33,4 @@ TEST(RefCountTraits)
   decrementRefCount(obj);
 }
 
-TEST_CASE_END
+@end
