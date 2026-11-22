@@ -134,6 +134,7 @@ class LabelPerformanceTestCase {
         UILabel.self, maxSize: self.maxSize,
         textLayoutMode: textLayoutMode,
         maxLineCount: maxLineCount,
+        minTextScaleFactor: minTextScaleFactor,
         attributedString1WithTailTruncationParaStyle,
         attributedString2WithTailTruncationParaStyle)
       self.heightUILabel = size2.height
@@ -183,43 +184,6 @@ private class LabelContainer: UIView {
 
 private typealias LabelPerformanceTestCaseDisplayer =
   (LabelPerformanceTestCase) -> (LabelContainer, (_ index: Int) -> Void)
-
-private func timeExecution(
-  _ function: (_ iteration: Int) -> Void,
-  measurementTime: CFTimeInterval = 2, warmupIterationCount: Int = 8,
-  iterationCountModulo2: Int = 0
-)
-  -> Stats
-{
-  assert(measurementTime > 0)
-  assert(iterationCountModulo2 == iterationCountModulo2 % 2)
-  var sc = IncremantalStatsCalculator()
-  var i = 0
-  var deadline = CACurrentMediaTime() + measurementTime
-  let fixedIterationCount: Int? = nil  // 10000
-  var warmup = true
-  while true {
-    let t0 = CACurrentMediaTime()
-    autoreleasepool {
-      function(i)
-    }
-    let t1 = CACurrentMediaTime()
-    let d = t1 - t0
-    i += 1
-    if !warmup {
-      sc.addMeasurement(d)
-      if let n = fixedIterationCount {
-        if i == n + warmupIterationCount { break }
-      } else {
-        if i % 2 == iterationCountModulo2 && t1 > deadline { break }
-      }
-    } else if i == warmupIterationCount {
-      warmup = false
-      deadline = CACurrentMediaTime() + measurementTime
-    }
-  }
-  return sc.stats
-}
 
 // MARK: - layout and display functions
 
@@ -1164,10 +1128,14 @@ class LabelPerformanceVC: UIViewController, UIPopoverPresentationControllerDeleg
         // odd and even iteration counts.
         let iterCountModulo2 = ((iterationCountModulo2ByDisplayerName[displayer.name] ?? 1) + 1) % 2
         iterationCountModulo2ByDisplayerName[displayer.name] = iterCountModulo2
-        let stats = timeExecution(
-          display,
-          measurementTime: CFTimeInterval(self.measureDurationMS.value) / 1000,
-          iterationCountModulo2: iterCountModulo2)
+        let stats = measureIterations(
+          duration: CFTimeInterval(self.measureDurationMS.value) / 1000,
+          iterationCountModulo2: iterCountModulo2
+        ) { iteration in
+          let start = CACurrentMediaTime()
+          autoreleasepool { display(iteration) }
+          return (start, CACurrentMediaTime())
+        }
 
         print(container.subviews.first!.frame)
 

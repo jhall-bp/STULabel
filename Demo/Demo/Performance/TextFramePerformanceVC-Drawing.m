@@ -191,8 +191,11 @@ void drawUsingCTFrame(NSAttributedString *__unsafe_unretained attributedString, 
 
     const CFArrayRef lines = CTFrameGetLines(frame);
     const CFIndex lineCount = CFArrayGetCount(lines);
-    if (lineCount == 0)
+    if (lineCount == 0) {
+      CFRelease(frame);
+      CFRelease(framesetter);
       return;
+    }
 
     const CGContextRef context = UIGraphicsGetCurrentContext();
 

@@ -131,11 +131,7 @@ class TimingResultView<SampleView: UIView>: UIView {
 
   @objc private func buttonTouchUpInside() { onButtonTap?() }
 
-  var padding: CGFloat = 10 {
-    didSet {
-      setNeedsUpdateConstraints()
-    }
-  }
+  private let padding: CGFloat = 10
 
   var timingsColumnMinWidth: CGFloat {
     get { return timingsColumn2MinWidthConstraint.constant }
@@ -151,8 +147,6 @@ class TimingResultView<SampleView: UIView>: UIView {
   private let timingsColumn2 = UILayoutGuide()
 
   private let timingsColumn2MinWidthConstraint: NSLayoutConstraint
-  private var sampleViewsColumnSpacingConstraint: NSLayoutConstraint!
-  private var timingsColumnSpacingConstraint: NSLayoutConstraint!
 
   init() {
     timingsColumn2MinWidthConstraint = constrain(timingsColumn2, .width, .greaterThanOrEqual, 0)
@@ -197,16 +191,14 @@ class TimingResultView<SampleView: UIView>: UIView {
 
     constrain(
       &cs, leadingToTrailing: [sampleViewsColumn1, sampleViewsColumn2],
-      within: sampleViewsLayoutGuide, verticalAlignment: .top)
-    sampleViewsColumnSpacingConstraint = cs[cs.count - 2]
+      spacing: padding, within: sampleViewsLayoutGuide, verticalAlignment: .top)
 
     constrain(&cs, sampleViewsLayoutGuide, .width, eq, 0, priority: .fittingSizeLevel)
 
     constrain(
       &cs, leadingToTrailing: [timingsColumn1, timingsColumn2],
-      within: timingsLayoutGuide, verticalAlignment: .top)
+      spacing: padding, within: timingsLayoutGuide, verticalAlignment: .top)
     constrain(&cs, timingsColumn1, .width, geq, 150, priority: .defaultLow - 1)
-    timingsColumnSpacingConstraint = cs[cs.count - 2]
 
     cs.activate()
   }
@@ -250,9 +242,6 @@ class TimingResultView<SampleView: UIView>: UIView {
     var cs = [NSLayoutConstraint]()
 
     let margin = self.layoutMarginsGuide
-
-    sampleViewsColumnSpacingConstraint.constant = padding
-    timingsColumnSpacingConstraint.constant = padding
 
     let verticalStack: [ViewOrLayoutGuide] = [
       titleLabel, sampleViewsLayoutGuide, timingsLayoutGuide, button,

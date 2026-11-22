@@ -1,6 +1,6 @@
 // Copyright 2018 Stephan Tolksdorf
 
-import CoreFoundation
+import QuartzCore
 
 struct Stats {
   let count: Int
@@ -10,54 +10,46 @@ struct Stats {
   let stddev: Double
 }
 
-struct IncremantalStatsCalculator {
-  private(set) var count: Double = 0
-  private(set) var min: Double = .nan
-  private(set) var max: Double = .nan
-  private(set) var mean: Double = .nan
-  private var m2: Double = .nan
-  private(set) var lastValue: Double = .nan
-
-  var variance: Double { return count <= 1 ? 0 : m2 / (count - 1) }
-
-  var stddev: Double { return sqrt(variance) }
+private struct IncrementalStatsCalculator {
+  private var count = 0
+  private var minimum = Double.infinity
+  private var maximum = -Double.infinity
+  private var mean = 0.0
+  private var m2 = 0.0
 
   var stats: Stats {
-    return Stats(count: Int(count), min: min, max: max, mean: mean, stddev: stddev)
+    let variance = count <= 1 ? 0 : m2 / Double(count - 1)
+    return Stats(count: count, min: minimum, max: maximum, mean: mean, stddev: sqrt(variance))
   }
 
   mutating func addMeasurement(_ value: Double) {
-    guard count != 0
-    else {
-      reset(firstValue: value)
-      return
-    }
-    // https://en.wikipedia.org/wiki/Algorithms_for_calculating_variance#Welford's_Online_algorithm
     count += 1
-    min = Swift.min(min, value)
-    max = Swift.max(max, value)
-    let d1 = value - mean
-    mean += d1 / count
-    let d2 = value - mean
-    m2 += d1 * d2
-    lastValue = value
+    minimum = min(minimum, value)
+    maximum = max(maximum, value)
+    // Welford's online algorithm for sample variance.
+    let delta = value - mean
+    mean += delta / Double(count)
+    m2 += delta * (value - mean)
   }
+}
 
-  mutating func reset(firstValue: Double? = nil) {
-    if let firstValue = firstValue {
-      count = 1
-      min = firstValue
-      max = firstValue
-      mean = firstValue
-      m2 = 0
-      lastValue = firstValue
-    } else {
-      count = 0
-      min = .nan
-      max = .nan
-      mean = .nan
-      m2 = .nan
-      lastValue = .nan
+func measureIterations(
+  duration: CFTimeInterval, iterationCountModulo2: Int,
+  _ measure: (Int) -> (start: CFTimeInterval, end: CFTimeInterval)
+) -> Stats {
+  precondition(duration > 0 && (0...1).contains(iterationCountModulo2))
+  let warmupCount = 8
+  for i in 0..<warmupCount { _ = measure(i) }
+
+  let deadline = CACurrentMediaTime() + duration
+  var calculator = IncrementalStatsCalculator()
+  var iteration = warmupCount
+  while true {
+    let sample = measure(iteration)
+    calculator.addMeasurement(sample.end - sample.start)
+    iteration += 1
+    if iteration % 2 == iterationCountModulo2 && sample.end > deadline {
+      return calculator.stats
     }
   }
 }

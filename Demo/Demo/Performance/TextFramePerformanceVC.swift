@@ -114,54 +114,35 @@ private func timeExecution(
   _ attributedString1: NSAttributedString,
   _ attributedString2: NSAttributedString,
   size: CGSize,
-  measurementTime: CFTimeInterval = 2, warmupIterationCount: Int = 8,
+  measurementTime: CFTimeInterval,
   iterationCountModulo2: Int = 0
 )
   -> (Stats, UIImage)
 {
-  assert(measurementTime > 0)
-  assert(iterationCountModulo2 == iterationCountModulo2 % 2)
   let contextSize = CGSize(width: size.width + 2 * xInset, height: size.height + 2 * yInset)
-  var sc = IncremantalStatsCalculator()
-  var i = 0
-  var deadline = CACurrentMediaTime() + measurementTime
-  let fixedIterationCount: Int? = nil  // 10000 // Makes it easier to compare profiling data.
-  var warmup = true
-  while true {
-    var t0: CFTimeInterval = 0
-    var t1: CFTimeInterval = 0
+  let stats = measureIterations(
+    duration: measurementTime, iterationCountModulo2: iterationCountModulo2
+  ) { i in
     autoreleasepool {
       let context = createContext(contextSize)
       context.clear(CGRect(origin: .zero, size: contextSize))
       UIGraphicsPushContext(context)
-      t0 = CACurrentMediaTime()
+      let start = CACurrentMediaTime()
       autoreleasepool {
         draw(
           (i & 1) == 0 ? attributedString1 : attributedString2,
           size, CGPoint(x: xInset, y: yInset))
         context.flush()
       }
-      t1 = CACurrentMediaTime()
+      let end = CACurrentMediaTime()
       UIGraphicsPopContext()
-    }
-    let d = t1 - t0
-    i += 1
-    if !warmup {
-      sc.addMeasurement(d)
-      if let n = fixedIterationCount {
-        if i == n + warmupIterationCount { break }
-      } else {
-        if i % 2 == iterationCountModulo2 && t1 > deadline { break }
-      }
-    } else if i == warmupIterationCount {
-      warmup = false
-      deadline = CACurrentMediaTime() + measurementTime
+      return (start, end)
     }
   }
   let image = UIImage(
     cgImage: createContext(contextSize).makeImage()!, scale: benchmarkDisplayScale,
     orientation: .up)
-  return (sc.stats, image)
+  return (stats, image)
 }
 
 private func setting<Value: UserDefaultsStorable>(_ id: String, _ defaultValue: Value)
