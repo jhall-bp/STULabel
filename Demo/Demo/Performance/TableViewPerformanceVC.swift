@@ -269,7 +269,7 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
         let newValue = cellContentWidth
         if newValue == oldValue { return }
         print("contentWidth", newValue)
-        (delegate as! TableViewPerformanceVC).cellContentWidthDidChangeTo(newValue)
+        (delegate as! TableViewPerformanceVC).clearPrefetchItems()
       }
     }
 
@@ -286,9 +286,6 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
         bottom: lineSpacing, right: margins.right)
       let size = self.bounds.size
       cellContentWidth = size.width - margins.left - margins.right
-      let contentSize = self.contentSize
-      let minOffset = -margins.top
-      contentOffsetYRange = minOffset...max(minOffset, contentSize.height - size.height)
     }
 
     override var frame: CGRect {
@@ -327,8 +324,10 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
       }
     }
 
-    private var contentOffsetY: CGFloat = 0
-    private var contentOffsetYRange: ClosedRange<CGFloat> = 0...0
+    private var verticalScrollRange: ClosedRange<CGFloat> {
+      let insets = adjustedContentInset
+      return -insets.top...max(-insets.top, contentSize.height - bounds.height + insets.bottom)
+    }
 
     override func layoutSubviews() {
       let size = self.bounds.size
@@ -350,13 +349,11 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
           }
         }
       }
-      contentOffsetY = self.contentOffset.y
-      if contentOffsetY != contentOffsetYBeforeLayout {
+      if contentOffset.y != contentOffsetYBeforeLayout {
         // The table view updated its estimate of the contentOffset.
-        let delta = contentOffsetY - contentOffsetYBeforeLayout
+        let delta = contentOffset.y - contentOffsetYBeforeLayout
         autoScrollStartOffset += delta
       }
-      contentOffsetYRange = (-cellEdgeInsets.top)...(contentSize.height - size.height)
     }
 
     private var displayLink: CADisplayLink?
@@ -388,30 +385,29 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
 
     @objc
     private func nextFrame(_ link: CADisplayLink) {
-      let timeStamp: TimeInterval
-      timeStamp = link.targetTimestamp
-      if autoScrollStartTime == 0 {
-        autoScrollStartTime = timeStamp
-        layoutIfNeeded()
-        var y = contentOffsetY
-        if y < contentOffsetYRange.lowerBound {
-          y = contentOffsetYRange.lowerBound
-        } else if y > contentOffsetYRange.upperBound {
-          y = contentOffsetYRange.upperBound
-        }
-        autoScrollStartOffset = autoScrollsDownwards ? y : 2 * contentOffsetYRange.upperBound - y
+      let timeStamp = link.targetTimestamp
+      if autoScrollStartTime == 0 { layoutIfNeeded() }
+      let range = verticalScrollRange
+      guard range.lowerBound < range.upperBound else {
+        autoScrollStartTime = 0
         return
       }
-      let d = Double(contentOffsetYRange.upperBound - contentOffsetYRange.lowerBound)
+      if autoScrollStartTime == 0 {
+        autoScrollStartTime = timeStamp
+        let y = min(max(contentOffset.y, range.lowerBound), range.upperBound)
+        autoScrollStartOffset = autoScrollsDownwards ? y : 2 * range.upperBound - y
+        return
+      }
+      let d = Double(range.upperBound - range.lowerBound)
       var y =
-        (Double(autoScrollStartOffset - contentOffsetYRange.lowerBound)
+        (Double(autoScrollStartOffset - range.lowerBound)
         + (timeStamp - autoScrollStartTime) * autoScrollSpeed)
         .truncatingRemainder(dividingBy: 2 * d)
       autoScrollsDownwards = y <= d
       if !autoScrollsDownwards {
         y = 2 * d - y
       }
-      y += Double(contentOffsetYRange.lowerBound)
+      y += Double(range.lowerBound)
       self.contentOffset = CGPoint(x: 0, y: CGFloat(y))
     }
 
@@ -640,7 +636,10 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
   }
 
   func tableView(_ tableView: UITableView, prefetchRowsAt indexPaths: [IndexPath]) {
-    guard enteredBackground == 0 else { return }
+    switch tableView.window?.windowScene?.activationState {
+    case .foregroundActive, .foregroundInactive: break
+    default: return
+    }
     for indexPath in indexPaths {
       let index = indexPath.row
       guard prefetchItems[index] == nil else { continue }
@@ -812,12 +811,6 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
     for cell in allCells.allObjects {
       cell.contentInsets = value
     }
-  }
-
-  func cellContentWidthDidChangeTo(_ value: CGFloat) {
-    cachedCellHeights = [:]
-    prefetchItems = [:]
-    heightForRowPrerenderer = nil
   }
 
   private enum ReuseIdentifier: String {
@@ -1399,36 +1392,13 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
 
   }
 
-  var enteredBackground: Int = 0
-
-  @objc private func applicationDidEnterBackground() {
-    enteredBackground += 1
-  }
-
-  @objc private func applicationWillEnterForeground() {
-    enteredBackground -= 1
-  }
-
   override init(style: UITableView.Style) {
     super.init(style: style)
 
-    let notificationCenter = NotificationCenter.default
-    notificationCenter.addObserver(
-      self,
-      selector: #selector(applicationDidEnterBackground),
-      name: UIApplication.didEnterBackgroundNotification,
-      object: nil)
-
-    notificationCenter.addObserver(
-      self,
-      selector: #selector(applicationWillEnterForeground),
-      name: UIApplication.willEnterForegroundNotification,
-      object: nil)
-
     testCaseSetting.onChange = { [unowned self] in
-      self.ourTableView.contentOffset.y = -self.view.safeAreaInsets.top
+      self.ourTableView.contentOffset.y = -self.ourTableView.adjustedContentInset.top
       self.reloadCells(preservingPositions: false)
-      self.ourTableView.contentOffset.y = -self.view.safeAreaInsets.top
+      self.ourTableView.contentOffset.y = -self.ourTableView.adjustedContentInset.top
     }
     labelViewTypeSetting.onChange = { [unowned self] in
       if self.labelViewType != .stuLabel {
@@ -1472,15 +1442,10 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
       action: #selector(showSettings))
   }
 
-  isolated deinit {
-    NotificationCenter.default.removeObserver(self)
-  }
-
   override func viewDidLoad() {
     super.viewDidLoad()
     registerForTraitChanges([UITraitDisplayScale.self]) { (self: TableViewPerformanceVC, _) in
-      self.cachedCellHeights = [:]
-      self.heightForRowPrerenderer = nil
+      self.clearPrefetchItems()
       self.ourTableView.reloadData(preservingVerticalOffset: true)
     }
     cellReloadContextCounter += 1
