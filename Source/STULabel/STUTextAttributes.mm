@@ -1,13 +1,6 @@
 // Copyright 2017–2018 Stephan Tolksdorf
 
-#import "STUTextAttributes-Internal.hpp"
-
-#import "Internal/InputClamping.hpp"
-#import "Internal/NSCoderUtils.hpp"
-#import "Internal/Once.hpp"
-
-using namespace stu;
-using namespace stu_label;
+#import "STUTextAttributes.h"
 
 STU_EXPORT
 const NSAttributedStringKey STUHyphenationLocaleIdentifierAttributeName = @"STUHyphenationLocaleIdentifier";

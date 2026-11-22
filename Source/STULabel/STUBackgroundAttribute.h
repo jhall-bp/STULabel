@@ -37,9 +37,8 @@ STU_EXPORT
 
 @property (readonly) CGFloat cornerRadius;
 
-/// The insets from the edge of the background to the typographic bounds of the text to which this
-/// attribute is applied to. Positive inset values expand the drawn background, negative ones shrink
-/// it.
+/// Insets applied to the text's typographic bounds. Positive values shrink the drawn background,
+/// and negative values expand it.
 ///
 /// Default value: @c .zero
 @property (readonly) UIEdgeInsets edgeInsets;
@@ -70,9 +69,8 @@ STU_EXPORT
 
 @property (nonatomic) CGFloat cornerRadius;
 
-/// The insets from the edge of the background to the typographic bounds of the text to which this
-/// attribute is applied to. Positive inset values expand the drawn background, negative ones shrink
-/// it.
+/// Insets applied to the text's typographic bounds. Positive values shrink the drawn background,
+/// and negative values expand it.
 ///
 /// Default value: @c .zero
 @property (nonatomic) UIEdgeInsets edgeInsets;
