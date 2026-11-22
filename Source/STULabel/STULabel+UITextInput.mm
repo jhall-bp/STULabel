@@ -524,16 +524,18 @@ static STULabelTextInputPosition *positionClosestToPoint(STULabelTextInputDocume
   return positionClosestToX(document, lineClosestToY(document, point.y), point.x);
 }
 
+static NSUInteger characterIndexAtPosition(NSUInteger index, NSUInteger length, UITextStorageDirection direction)
+{
+  if (index > 0 && (direction == UITextStorageDirectionBackward || index == length))
+    return index - 1;
+  return index;
+}
+
 static NSWritingDirection
 baseWritingDirectionAtPosition(STULabelTextInputDocument *document, NSUInteger index, UITextStorageDirection direction)
 {
-  NSString *const string = document.string;
   STUTextFrame *const textFrame = document.textFrame;
-  if (direction == UITextStorageDirectionBackward && index > 0) {
-    --index;
-  } else if (index == string.length && index > 0) {
-    --index;
-  }
+  index = characterIndexAtPosition(index, document.string.length, direction);
   const STUTextFrameRange range = [textFrame rangeForRangeInTruncatedString:NSMakeRange(index, 0)];
   const STUTextFrameData *const data = __STUTextFrameGetData(textFrame);
   if (data->lineCount == 0 || data->paragraphCount == 0)
@@ -1011,11 +1013,17 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
     return nil;
   if (r.empty)
     return r.startPosition;
-  STULabelTextInputPosition *const p = positionClosestToPoint(document, point);
+  const STUTextFrameLine *const hitLine = lineClosestToY(document, point.y);
+  STULabelTextInputPosition *const p = positionClosestToX(document, hitLine, point.x);
   const NSUInteger start = r.startPosition.index;
   const NSUInteger end = r.endPosition.index;
-  if (start <= p.index && p.index <= end)
-    return p;
+  if (start <= p.index && p.index <= end) {
+    // A bidi boundary or soft wrap has two visual carets at one storage offset.
+    const bool beforeStart = p.index == start && start > 0 && p.affinity == UITextStorageDirectionBackward;
+    const bool afterEnd = p.index == end && end < string.length && p.affinity == UITextStorageDirectionForward;
+    if (!beforeStart && !afterEnd)
+      return p;
+  }
 
   // Logical order is not visual order inside a bidirectional line. Restrict the
   // visual caret search instead of clamping an unrestricted hit's string index.
@@ -1024,7 +1032,7 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
       lineForPosition(document, textPosition(end, UITextStorageDirectionBackward));
   if (!first || !last)
     return r.startPosition;
-  const STUTextFrameLine *const line = std::clamp(lineClosestToY(document, point.y), first, last);
+  const STUTextFrameLine *const line = std::clamp(hitLine, first, last);
   const CGFloat scale = __STUTextFrameGetData(document.textFrame)->textScaleFactor;
   const CGFloat x = (point.x - document.frameOrigin.x) / scale - line->originX;
   const stu_label::TextInputCaret *closest = nullptr;
@@ -1065,14 +1073,14 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
 }
 
 - (nullable NSDictionary<NSAttributedStringKey, id> *)textStylingAtPosition:(UITextPosition *)position
-                                                                inDirection:(UITextStorageDirection __unused)direction
+                                                                inDirection:(UITextStorageDirection)direction
 {
   STULabelTextInputDocument *const document = textInputDocument(self);
   NSString *const string = document.string;
   STULabelTextInputPosition *const p = validTextPosition(position, string);
   if (!p || string.length == 0)
     return nil;
-  const NSUInteger index = p.index == string.length ? p.index - 1 : p.index;
+  const NSUInteger index = characterIndexAtPosition(p.index, string.length, direction);
   return [document.textFrame attributesAtIndexInTruncatedString:index];
 }
 

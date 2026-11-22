@@ -229,6 +229,19 @@ struct UITextInputTests {
   }
 
   @Test
+  func `Text styling follows storage direction at a run boundary`() throws {
+    let text = NSMutableAttributedString(string: "AB", attributes: [.foregroundColor: UIColor.red])
+    text.addAttribute(.foregroundColor, value: UIColor.blue, range: NSRange(location: 1, length: 1))
+    let input: any UITextInput = label(with: text, size: CGSize(width: 100, height: 50))
+    let boundary = try #require(input.position(from: input.beginningOfDocument, offset: 1))
+    let styling = try #require(input.textStyling)
+    #expect(styling(boundary, .backward)?[.foregroundColor] as? UIColor == .red)
+    #expect(styling(boundary, .forward)?[.foregroundColor] as? UIColor == .blue)
+    #expect(styling(input.beginningOfDocument, .backward)?[.foregroundColor] as? UIColor == .red)
+    #expect(styling(input.endOfDocument, .forward)?[.foregroundColor] as? UIColor == .blue)
+  }
+
+  @Test
   func `Multiline geometry, hit testing, and tokenizer`() throws {
     let label = label(
       with: NSAttributedString(
@@ -307,6 +320,13 @@ struct UITextInputTests {
     #expect(
       input.caretRect(for: farthestRight).midX
         > input.caretRect(for: input.endOfDocument).midX)
+
+    let prefix = try #require(input.textRange(from: start, to: afterSpace))
+    let rightEdge = input.caretRect(for: farthestRight)
+    let hit = try #require(
+      input.closestPosition(
+        to: CGPoint(x: rightEdge.maxX + 1, y: rightEdge.midY), within: prefix))
+    #expect(input.caretRect(for: hit) == input.caretRect(for: afterSpace))
 
     let leftToRightLabel = self.label(with: "a👩‍💻b", size: CGSize(width: 200, height: 50))
     let leftToRightInput: any UITextInput = leftToRightLabel
