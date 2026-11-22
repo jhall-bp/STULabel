@@ -27,7 +27,7 @@ source records and GraphemeBreakTest corpus for platform-independent tests.
 By default the script downloads the required UCD files for Unicode 17.0.0 into
 an on-disk cache. Pass --ucd-dir to use an already unpacked UCD tree instead.
 
-Python 3.11+ is required. The code is written to type-check cleanly with strict
+Python 3.15+ is required. The code is written to type-check cleanly with strict
 mypy/pyright settings without third-party runtime dependencies.
 """
 
@@ -40,11 +40,7 @@ lazy from collections.abc import Iterable, Iterator, Sequence, Mapping
 from dataclasses import dataclass
 from enum import IntEnum
 from pathlib import Path
-from typing import Final, NewType, TypeAlias
-
-CodePoint = NewType("CodePoint", int)
-PropertyByte = NewType("PropertyByte", int)
-BlockIndex = NewType("BlockIndex", int)
+from typing import Final, NamedTuple, TypeAlias
 
 MAX_UNICODE: Final[int] = 0x10FFFF
 TABLE1_END: Final[int] = 0xD800  # exclusive
@@ -156,13 +152,16 @@ class RangeValue:
     value: str
 
 
-@dataclass(frozen=True, slots=True)
-class SourceFiles:
+class SourceFiles(NamedTuple):
     derived_bidi_class: Path
     derived_core_properties: Path
     prop_list: Path
     grapheme_break_property: Path
     emoji_data: Path
+
+    @property
+    def grapheme_break_test(self) -> Path:
+        return self.grapheme_break_property.with_name("GraphemeBreakTest.txt")
 
 
 @dataclass(frozen=True, slots=True)
@@ -501,7 +500,7 @@ def verify_table_round_trip(properties: bytes, tables: Tables) -> None:
             )
 
 
-def verify_historical_tail(sources: PropertySources) -> None:
+def verify_historical_tail(sources: PropertySources, tables: Tables) -> None:
     """Check the old U+20000..U+10FFFF hard-coded shortcut against input UCD.
 
     This is intentionally separate from table generation because the historical
@@ -510,9 +509,7 @@ def verify_historical_tail(sources: PropertySources) -> None:
     full = build_property_bytes(sources, limit=MAX_UNICODE + 1)
     for cp in range(TABLE2_END, MAX_UNICODE + 1):
         expected = full[cp]
-        hard_coded = lookup_tables(
-            Tables(indices=(), data1=(), indices1=(), indices2=(), data2=()), cp
-        )
+        hard_coded = lookup_tables(tables, cp)
         if expected != hard_coded:
             raise ValueError(
                 "input Unicode data is not compatible with STULabel's historical "
@@ -608,11 +605,10 @@ def write_test_fixtures(
     """Copy published UCD records without deriving expected values from production tables."""
     major = _unicode_version_major(unicode_version)
     directory.mkdir(parents=True, exist_ok=True)
-    grapheme_source = files.grapheme_break_property.with_name("GraphemeBreakTest.txt")
     corpus = (
         "\n".join(
             line.rstrip()
-            for line in grapheme_source.read_text(encoding="utf-8").splitlines()
+            for line in files.grapheme_break_test.read_text(encoding="utf-8").splitlines()
         )
         + "\n"
     )
@@ -660,42 +656,21 @@ def write_test_fixtures(
     )
 
 
-def _required_relative_paths() -> tuple[str, ...]:
-    return (
-        "extracted/DerivedBidiClass.txt",
-        "DerivedCoreProperties.txt",
-        "PropList.txt",
-        "auxiliary/GraphemeBreakProperty.txt",
-        "auxiliary/GraphemeBreakTest.txt",
-        "emoji/emoji-data.txt",
-    )
-
-
 def _source_files_from_dir(ucd_dir: Path) -> SourceFiles:
-    paths = {relative: ucd_dir / relative for relative in _required_relative_paths()}
-    missing = [path for path in paths.values() if not path.is_file()]
-    if missing:
-        formatted = "\n".join(f"  - {path}" for path in missing)
-        raise FileNotFoundError(f"missing required UCD files:\n{formatted}")
     return SourceFiles(
-        derived_bidi_class=paths["extracted/DerivedBidiClass.txt"],
-        derived_core_properties=paths["DerivedCoreProperties.txt"],
-        prop_list=paths["PropList.txt"],
-        grapheme_break_property=paths["auxiliary/GraphemeBreakProperty.txt"],
-        emoji_data=paths["emoji/emoji-data.txt"],
+        derived_bidi_class=ucd_dir / "extracted/DerivedBidiClass.txt",
+        derived_core_properties=ucd_dir / "DerivedCoreProperties.txt",
+        prop_list=ucd_dir / "PropList.txt",
+        grapheme_break_property=ucd_dir / "auxiliary/GraphemeBreakProperty.txt",
+        emoji_data=ucd_dir / "emoji/emoji-data.txt",
     )
 
 
-def _download_ucd(version: str, cache_dir: Path) -> Path:
-    ucd_dir = cache_dir / f"unicode-{version}" / "ucd"
+def _download_missing_files(version: str, ucd_dir: Path, missing: Iterable[Path]) -> None:
     base_url = f"https://www.unicode.org/Public/{version}/ucd"
-
-    for relative in _required_relative_paths():
-        destination = ucd_dir / relative
-        if destination.is_file():
-            continue
+    for destination in missing:
         destination.parent.mkdir(parents=True, exist_ok=True)
-        url = f"{base_url}/{relative}"
+        url = f"{base_url}/{destination.relative_to(ucd_dir).as_posix()}"
         print(f"downloading {url}", file=sys.stderr)
         request = urllib.request.Request(
             url,
@@ -709,8 +684,6 @@ def _download_ucd(version: str, cache_dir: Path) -> Path:
         temporary = destination.with_suffix(destination.suffix + ".tmp")
         temporary.write_bytes(data)
         temporary.replace(destination)
-
-    return ucd_dir
 
 
 def _sha256(path: Path) -> str:
@@ -732,13 +705,7 @@ def _print_stats(tables: Tables, files: SourceFiles) -> None:
         f"  total   : {sum(map(len, (tables.indices, tables.data1, tables.indices1, tables.indices2, tables.data2))):5d} bytes",
         file=sys.stderr,
     )
-    for path in (
-        files.derived_bidi_class,
-        files.derived_core_properties,
-        files.prop_list,
-        files.grapheme_break_property,
-        files.emoji_data,
-    ):
+    for path in files:
         print(f"  sha256 {path.name}: {_sha256(path)}", file=sys.stderr)
 
 
@@ -782,15 +749,23 @@ def _build_argument_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = _build_argument_parser().parse_args(argv)
     unicode_version: str = args.unicode_version
-    ucd_dir: Path = args.ucd_dir or _download_ucd(unicode_version, args.cache_dir)
+    ucd_dir = args.ucd_dir or args.cache_dir / f"unicode-{unicode_version}" / "ucd"
     files = _source_files_from_dir(ucd_dir)
+    required = list(files)
+    if args.test_fixtures_dir is not None:
+        required.append(files.grapheme_break_test)
+    missing = [path for path in required if not path.is_file()]
+    if missing and args.ucd_dir is not None:
+        formatted = "\n".join(f"  - {path}" for path in missing)
+        raise FileNotFoundError(f"missing required UCD files:\n{formatted}")
+    _download_missing_files(unicode_version, ucd_dir, missing)
     sources = load_property_sources(files)
 
     properties = build_property_bytes(sources)
     tables = build_tables(properties)
     verify_table_round_trip(properties, tables)
     if args.verify_tail:
-        verify_historical_tail(sources)
+        verify_historical_tail(sources, tables)
 
     output = render_cpp(
         tables,
