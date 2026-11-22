@@ -104,6 +104,7 @@ public:
   const UInt16 colorCount;
   const STUWritingDirection defaultBaseWritingDirection;
   const bool defaultBaseWritingDirectionWasUsed;
+  bool isSeparatelyAllocated{};
   const Int textStylesSize;
 private:
   Paragraph paragraphs_[];

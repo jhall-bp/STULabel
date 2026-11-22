@@ -119,10 +119,11 @@ size_t STUShapedStringGetLength(STUShapedString *self) { return sign_cast(self->
                       defaultBaseWritingDirection:(STUWritingDirection)baseWritingDirection
                                  cancellationFlag:(nullable const STUCancellationFlag *)cancellationFlag
 {
-  return STUShapedStringCreate(nil, attributedString, baseWritingDirection, cancellationFlag);
+  self = [super init];
+  return self ? STUShapedStringCreate(self, attributedString, baseWritingDirection, cancellationFlag) : nil;
 }
 
-STUShapedString *__nullable STUShapedStringCreate(__nullable Class cls,
+STUShapedString *__nullable STUShapedStringCreate(STUShapedString *__nullable subclassInstance,
                                                   NSAttributedString *__unsafe_unretained attributedString,
                                                   STUWritingDirection baseWritingDirection,
                                                   const STUCancellationFlag *__nullable cancellationFlag)
@@ -133,16 +134,15 @@ STUShapedString *__nullable STUShapedStringCreate(__nullable Class cls,
   STU_STATIC_CONST_ONCE(Class, shapedStringClass, STUShapedString.class);
   STU_ANALYZER_ASSUME(shapedStringClass != nil);
 
-  if (!cls) {
-    cls = shapedStringClass;
-  }
-
   baseWritingDirection = clampBaseWritingDirection(baseWritingDirection);
 
   ThreadLocalArenaAllocator::InitialBuffer<2048> buffer;
   ThreadLocalArenaAllocator alloc{Ref{buffer}};
 
-  const UInt instanceSize = roundUpToMultipleOf<alignof(ShapedString)>(class_getInstanceSize(cls));
+  // A subclass has already initialized its own ivars. Only the placeholder path
+  // can allocate the Objective-C instance and its shaped data together.
+  const UInt instanceSize = subclassInstance ? 0 : roundUpToMultipleOf<alignof(ShapedString)>(
+                                                       class_getInstanceSize(shapedStringClass));
 
   Byte *p;
   ShapedString *const shapedString =
@@ -155,9 +155,13 @@ STUShapedString *__nullable STUShapedStringCreate(__nullable Class cls,
   if (!shapedString)
     return nil;
 
-  memset(p, 0, instanceSize);
-  STUShapedString *const instance = stu_constructClassInstance(cls, p);
-  STU_DEBUG_ASSERT([instance isKindOfClass:shapedStringClass]);
+  STUShapedString *instance = subclassInstance;
+  if (instance) {
+    shapedString->isSeparatelyAllocated = true;
+  } else {
+    memset(p, 0, instanceSize);
+    instance = stu_constructClassInstance(shapedStringClass, p);
+  }
   const_cast<ShapedString *&>(instance->shapedString) = shapedString;
 
   return instance;
@@ -166,7 +170,9 @@ STUShapedString *__nullable STUShapedStringCreate(__nullable Class cls,
 - (void)dealloc
 {
   if (shapedString) {
+    const bool freeStorage = shapedString->isSeparatelyAllocated;
     shapedString->~ShapedString();
+    if (freeStorage) free(const_cast<ShapedString *>(shapedString));
   }
 }
 

@@ -17,7 +17,7 @@ STU_EXTERN_C_BEGIN
 }
 @end
 
-STUShapedString* __nullable STUShapedStringCreate(__nullable Class cls,
+STUShapedString* __nullable STUShapedStringCreate(STUShapedString *__nullable subclassInstance,
                                                   NSAttributedString*  __nonnull,
                                                   STUWritingDirection,
                                                   const STUCancellationFlag* __nullable)

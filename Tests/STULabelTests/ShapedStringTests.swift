@@ -11,7 +11,23 @@ private func createTypesetter(_ string: NSAttributedString) -> CTTypesetter {
   return ts!
 }
 
+nonisolated private final class DerivedShapedString: STUShapedString {
+  let marker: Int
+  init(_ text: NSAttributedString, marker: Int) {
+    self.marker = marker
+    super.init(text, defaultBaseWritingDirection: .leftToRight, cancellationFlag: nil)!
+  }
+}
+
 struct ShapedStringTests {
+  @Test
+  func initializerPreservesShapedStringSubclass() {
+    let text = NSAttributedString(string: "abc")
+    let shaped = DerivedShapedString(text, marker: 37)
+    #expect(shaped.marker == 37)
+    #expect(shaped.attributedString.string == text.string)
+  }
+
   @MainActor
   @Test(arguments: ["A\nB", "\nB"], [CGFloat(20), 100])
   func scalingTextWithForcedLineBreakRespectsMaximumLineCount(_ text: String, height: CGFloat) {

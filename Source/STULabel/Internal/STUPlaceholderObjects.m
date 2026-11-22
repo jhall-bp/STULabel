@@ -8,7 +8,7 @@
 
 STU_EXTERN_C_BEGIN
 
-STUShapedString *__nullable STUShapedStringCreate(__nullable Class cls,
+STUShapedString *__nullable STUShapedStringCreate(STUShapedString *__nullable subclassInstance,
                                                   NSAttributedString *__nonnull,
                                                   STUWritingDirection,
                                                   const STUCancellationFlag *) NS_RETURNS_RETAINED;
@@ -19,7 +19,7 @@ STUTextFrame *__nonnull STUTextFrameCreateWithShapedString(__nullable Class cls,
                                                            CGFloat displayScale,
                                                            STUTextFrameOptions *__nullable options) NS_RETURNS_RETAINED;
 
-STUTextFrame *__nonnull STUTextFrameCreateWithShapedStringRange(__nullable Class cls,
+STUTextFrame *__nullable STUTextFrameCreateWithShapedStringRange(__nullable Class cls,
                                                                 STUShapedString *__nonnull shapedString,
                                                                 NSRange stringRange,
                                                                 CGSize size,
