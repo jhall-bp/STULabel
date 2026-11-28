@@ -1400,6 +1400,12 @@ static NSURL *__nullable urlLinkAttribute(STUTextLink *__unsafe_unretained link)
 
 // MARK: - Touch event handling
 
+- (STUTextLink *)stu_interactiveLinkAtPoint:(CGPoint)point
+{
+  STUTextLinkArray *const links = _textInteraction.stu_displayedLinks ?: _layer.links;
+  return [links linkClosestToPoint:point maxDistance:_linkTouchAreaExtensionRadius];
+}
+
 - (BOOL)canBecomeFirstResponder
 {
   return YES;
@@ -1424,7 +1430,7 @@ static NSURL *__nullable urlLinkAttribute(STUTextLink *__unsafe_unretained link)
     return [super touchesBegan:touches withEvent:event]; // Could happen if self.isMultipleTouchEnabled.
   UITouch *const touch = touches.anyObject;
   const CGPoint point = [touch locationInView:self];
-  STUTextLink *const link = [_layer.links linkClosestToPoint:point maxDistance:_linkTouchAreaExtensionRadius];
+  STUTextLink *const link = [self stu_interactiveLinkAtPoint:point];
   if (!link)
     return [super touchesBegan:touches withEvent:event];
   STULabelOverlayStyle *const style = _bits.delegateRespondsToOverlayStyleForActiveLink
@@ -1490,8 +1496,7 @@ static NSURL *__nullable urlLinkAttribute(STUTextLink *__unsafe_unretained link)
   if ([gestureRecognizer isKindOfClass:UITapGestureRecognizer.class]
       // We need to allow _UIDragAddItemsGesture here (and possibly other recognizers too).
       && strncmp(object_getClassName(gestureRecognizer), "_UI", 3) != 0 &&
-      [_layer.links linkClosestToPoint:[gestureRecognizer locationInView:self]
-                           maxDistance:_linkTouchAreaExtensionRadius]) {
+      [self stu_interactiveLinkAtPoint:[gestureRecognizer locationInView:self]]) {
     return false;
   }
   return true;
@@ -1536,7 +1541,7 @@ STU_INLINE void setContextMenuConfigurationLink(UIContextMenuConfiguration *conf
   if (!_bits.isEnabled)
     return nil;
   STUTextLink *const link =
-      self.activeLink ?: [_layer.links linkClosestToPoint:location maxDistance:_linkTouchAreaExtensionRadius];
+      self.activeLink ?: [self stu_interactiveLinkAtPoint:location];
   if (!link || [_ghostingMaskLayer hasGhostedLink:link])
     return nil;
   UIContextMenuConfiguration *const configuration = [_delegate label:self
@@ -1544,7 +1549,7 @@ STU_INLINE void setContextMenuConfigurationLink(UIContextMenuConfiguration *conf
                                                           atLocation:location];
   if (configuration) {
     setContextMenuConfigurationLink(configuration, link);
-    self.selectedTextRange = (UITextRange *)STULabelTextInputRangeForLink(link);
+    self.selectedTextRange = STULabelTextInputRangeForLink(link);
   }
   return configuration;
 }
@@ -1644,7 +1649,7 @@ void setDragSessionCurrentlyLiftedLink(id<UIDragSession> session, STUTextLink *_
 - (NSArray<UIDragItem *> *)stu_dragItemsForPoint:(CGPoint)point session:(nullable id<UIDragSession>)session
 {
   STUTextLink *const link =
-      self.activeLink ?: [_layer.links linkClosestToPoint:point maxDistance:_linkTouchAreaExtensionRadius];
+      self.activeLink ?: [self stu_interactiveLinkAtPoint:point];
   if (!link)
     return nil;
   if ([_ghostingMaskLayer hasGhostedLink:link])
@@ -1947,12 +1952,12 @@ static void initializeTextInteraction(STULabel *self)
 
 - (UITextInteraction *)textInteraction
 {
-  return self.stu_textInteraction.stu_interaction;
+  return [self stu_textInteractionCreatingIfNeeded:true].stu_interaction;
 }
 
-- (STULabelTextInteraction *)stu_textInteraction
+- (STULabelTextInteraction *)stu_textInteractionCreatingIfNeeded:(bool)create
 {
-  if (!_textInteraction) {
+  if (create && !_textInteraction) {
     initializeTextInteraction(self);
   }
   return _textInteraction;
@@ -1980,8 +1985,6 @@ static void initializeTextInteraction(STULabel *self)
     if (_textInteraction) {
       self.selectedTextRange = nil;
       [self removeInteraction:_textInteraction.stu_interaction];
-      // Removal can query UITextInput again. None of that layout is needed while disabled.
-      _textInteraction.stu_document = nil;
     }
   }
 }
@@ -2053,6 +2056,7 @@ static void initializeTextInteraction(STULabel *self)
 - (void)labelLayer:(STULabelLayer *__unused)labelLayer didMoveDisplayedTextToRect:(CGRect)contentBounds
 {
   _contentBounds.origin = contentBounds.origin;
+  [_textInteraction stu_textDidDisplay];
   updateLayoutGuides(self);
   if (_textFrameAccessibilityElement) {
     _textFrameAccessibilityElement.textFrameOriginInContainerSpace = _layer.textFrameOrigin;

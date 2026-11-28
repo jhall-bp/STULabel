@@ -114,59 +114,40 @@ using stu_label::lineEndExcludingTerminator;
 
 @interface STULabelTextInputDocument : NSObject {
 @public
-  std::shared_ptr<stu_label::TextInputCaretCache> _carets;
+  std::unique_ptr<stu_label::TextInputCaretCache> _carets;
 }
 
 @property (nonatomic, strong, readonly) STUTextFrame *textFrame;
 @property (nonatomic, copy, readonly) NSString *string;
+@property (nonatomic, strong, readonly) STUTextLinkArray *links;
 @property (nonatomic, readonly) CGPoint frameOrigin;
 @property (nonatomic, readonly) CGFloat displayScale;
-@property (nonatomic, strong, readonly) STUTextLinkArray *links;
-@property (nonatomic, strong, readonly, nullable) STULabelTextInputRange *selectedTextRange;
+@property (nonatomic, strong, nullable) STULabelTextInputRange *selectedTextRange;
 
-- (instancetype)initWithTextFrame:(STUTextFrame *)textFrame
-                           string:(NSString *)string
-                      frameOrigin:(CGPoint)frameOrigin
-                     displayScale:(CGFloat)displayScale
-                            links:(STUTextLinkArray *)links
-                selectedTextRange:(nullable STULabelTextInputRange *)selectedTextRange;
-
-- (STULabelTextInputDocument *)documentWithSelectedTextRange:(nullable STULabelTextInputRange *)selectedTextRange;
+- (instancetype)initWithLabel:(STULabel *)label textFrame:(STUTextFrame *)textFrame;
 
 @end
 
 @implementation STULabelTextInputDocument
 
-- (instancetype)initWithTextFrame:(STUTextFrame *)textFrame
-                           string:(NSString *)string
-                      frameOrigin:(CGPoint)frameOrigin
-                     displayScale:(CGFloat)displayScale
-                            links:(STUTextLinkArray *)links
-                selectedTextRange:(STULabelTextInputRange *)selectedTextRange
+- (instancetype)initWithLabel:(STULabel *)label textFrame:(STUTextFrame *)textFrame
 {
   if ((self = [super init])) {
     _textFrame = textFrame;
-    _string = [string copy];
-    _frameOrigin = frameOrigin;
-    _displayScale = displayScale;
-    _links = links;
-    _selectedTextRange = selectedTextRange;
+    _string = [textFrame.truncatedAttributedString.string copy];
+    _frameOrigin = label.textFrameOrigin;
+    _displayScale = label.layer.contentsScale;
+    _links = label.links;
   }
   return self;
 }
 
-- (STULabelTextInputDocument *)documentWithSelectedTextRange:(STULabelTextInputRange *)selectedTextRange
-{
-  STULabelTextInputDocument *const document = [[STULabelTextInputDocument alloc] initWithTextFrame:_textFrame
-                                                                                          string:_string
-                                                                                     frameOrigin:_frameOrigin
-                                                                                    displayScale:_displayScale
-                                                                                           links:_links
-                                                                               selectedTextRange:selectedTextRange];
-  document->_carets = _carets;
-  return document;
-}
+@end
 
+@interface STULabelTextInteraction ()
+@property (nonatomic, strong, nullable) STULabelTextInputDocument *stu_document;
+@property (nonatomic, weak, nullable) id<UITextInputDelegate> stu_inputDelegate;
+@property (nonatomic, strong, nullable) UITextInputStringTokenizer *stu_tokenizer;
 @end
 
 @interface STULabelTextSelectionRect : UITextSelectionRect <NSCopying> {
@@ -263,7 +244,7 @@ static STU_INLINE NSRange stringRange(STULabelTextInputRange *range)
   return NSMakeRange(start, range.endPosition.index - start);
 }
 
-STULabelTextInputRange *STULabelTextInputRangeForLink(STUTextLink *link)
+UITextRange *STULabelTextInputRangeForLink(STUTextLink *link)
 {
   return textRange(link.rangeInTruncatedString);
 }
@@ -290,66 +271,9 @@ static STULabelTextInputRange *validTextRange(UITextRange *range, NSString *stri
   return r;
 }
 
-static STU_INLINE STULabelTextInteraction *textInteraction(STULabel *self) { return [self stu_textInteraction]; }
-
-static void updateVisibleDocument(STULabel *self, STULabelTextInteraction *interaction)
+static STU_INLINE STULabelTextInteraction *textInteraction(STULabel *self)
 {
-  if (interaction.stu_isPublishingDocument)
-    return;
-
-  STUTextFrame *const textFrame = self.textFrame;
-  const CGPoint frameOrigin = self.textFrameOrigin;
-  const CGFloat displayScale = self.layer.contentsScale;
-  STULabelTextInputDocument *const oldDocument = interaction.stu_document;
-  if (oldDocument && oldDocument.textFrame == textFrame && CGPointEqualToPoint(oldDocument.frameOrigin, frameOrigin) &&
-      oldDocument.displayScale == displayScale) {
-    return;
-  }
-
-  NSString *const string = textFrame.truncatedAttributedString.string;
-  const bool textDidChange = oldDocument && ![oldDocument.string isEqualToString:string];
-  STULabelTextInputRange *const selection = textDidChange ? nil : oldDocument.selectedTextRange;
-  STULabelTextInputDocument *const newDocument = [[STULabelTextInputDocument alloc] initWithTextFrame:textFrame
-                                                                                               string:string
-                                                                                          frameOrigin:frameOrigin
-                                                                                         displayScale:displayScale
-                                                                                                links:self.links
-                                                                                    selectedTextRange:selection];
-  if (oldDocument && oldDocument.textFrame == textFrame)
-    newDocument->_carets = oldDocument->_carets;
-  if (!oldDocument || !textDidChange) {
-    interaction.stu_document = newDocument;
-    return;
-  }
-
-  interaction.stu_isPublishingDocument = true;
-  const bool hadSelection = oldDocument.selectedTextRange != nil;
-  id<UITextInputDelegate> const inputDelegate = interaction.stu_inputDelegate;
-  [inputDelegate textWillChange:self];
-  if (hadSelection)
-    [inputDelegate selectionWillChange:self];
-  interaction.stu_document = newDocument;
-  [inputDelegate textDidChange:self];
-  if (hadSelection)
-    [inputDelegate selectionDidChange:self];
-  interaction.stu_isPublishingDocument = false;
-}
-
-static STU_INLINE STULabelTextInputDocument *textInputDocument(STULabel *self)
-{
-  STULabelTextInteraction *const interaction = textInteraction(self);
-  updateVisibleDocument(self, interaction);
-  return interaction.stu_document;
-}
-
-static STULabelTextInputRange *selectedTextRange(STULabel *self)
-{
-  STULabelTextInteraction *const interaction = textInteraction(self);
-  // Asking about a selection on an inactive label doesn't require a text frame.
-  if (!interaction.stu_document)
-    return nil;
-  updateVisibleDocument(self, interaction);
-  return interaction.stu_document.selectedTextRange;
+  return [self stu_textInteractionCreatingIfNeeded:true];
 }
 
 // A UITextRange is contiguous. Keep the first selectable run in the requested range.
@@ -397,6 +321,24 @@ static STULabelTextInputRange *selectableRange(STULabelTextInputRange *requested
   return start == requested.startPosition.index ? requested : clippedRange(end);
 }
 
+static STULabelTextInputDocument *textInputDocument(STULabel *self)
+{
+  STULabelTextInteraction *const interaction = [self stu_textInteractionCreatingIfNeeded:false];
+  if (STULabelTextInputDocument *const published = interaction.stu_document)
+    return published;
+  // A caller can query layout before first display, or enable selection on an already drawn label.
+  STULabelTextInputDocument *const document =
+      [[STULabelTextInputDocument alloc] initWithLabel:self textFrame:self.textFrame];
+  if (self.isSelectable)
+    interaction.stu_document = document;
+  return document;
+}
+
+static STULabelTextInputRange *selectedTextRange(STULabel *self)
+{
+  return [self stu_textInteractionCreatingIfNeeded:false].stu_document.selectedTextRange;
+}
+
 static STUTextFrameGraphemeClusterRange clusterAtX(STULabelTextInputDocument *document,
                                                    const STUTextFrameLine *line, CGFloat x)
 {
@@ -434,7 +376,7 @@ static const stu_label::TextInputLineCarets &lineCarets(STULabelTextInputDocumen
                                                        const STUTextFrameLine *line)
 {
   if (!document->_carets)
-    document->_carets = std::make_shared<stu_label::TextInputCaretCache>();
+    document->_carets = std::make_unique<stu_label::TextInputCaretCache>();
   const auto &frameLine = stu_label::textFrameRef(document.textFrame).lines()[line->lineIndex];
   return document->_carets->forLine(frameLine, document.string);
 }
@@ -913,6 +855,7 @@ struct TextInputTokenizerQuery {
 @implementation STULabelTextInteraction {
   __weak STULabel *_label;
   UITextInteraction *_interaction;
+  bool _stu_isPublishingDocument;
 }
 
 @synthesize stu_interaction = _interaction;
@@ -935,25 +878,52 @@ struct TextInputTokenizerQuery {
   _label = nil;
 }
 
+- (STUTextLinkArray *)stu_displayedLinks
+{
+  return _stu_document.links;
+}
+
 - (void)stu_textDidDisplay
 {
   STULabel *const label = _label;
-  if (!label)
+  STULabelTextInputDocument *const old = _stu_document;
+  if (!label || _stu_isPublishingDocument || (!label.isSelectable && !old.selectedTextRange))
     return;
-  // A link context menu can own a selection even when ordinary selection is disabled.
-  // Otherwise leave layout lazy, respecting the renderer's frame-release preferences.
-  if (label.isSelectable || _stu_document.selectedTextRange) {
-    updateVisibleDocument(label, self);
+
+  STUTextFrame *const frame = label.textFrame;
+  if (old.textFrame == frame && CGPointEqualToPoint(old.frameOrigin, label.textFrameOrigin) &&
+      old.displayScale == label.layer.contentsScale)
+    return;
+
+  STULabelTextInputDocument *const next = [[STULabelTextInputDocument alloc] initWithLabel:label textFrame:frame];
+  const bool textChanged = old && ![old.string isEqualToString:next.string];
+  if (old.textFrame == frame) {
+    next->_carets = std::move(old->_carets);
+    next.selectedTextRange = old.selectedTextRange;
+  } else if (!textChanged) {
+    next.selectedTextRange = selectableRange(old.selectedTextRange, frame);
   }
-  if (!label.isSelectable && !_stu_document.selectedTextRange) {
+  const bool selectionChanged = old.selectedTextRange != next.selectedTextRange;
+  id<UITextInputDelegate> const delegate = _stu_inputDelegate;
+  _stu_isPublishingDocument = true;
+  if (textChanged)
+    [delegate textWillChange:label];
+  if (selectionChanged)
+    [delegate selectionWillChange:label];
+  _stu_document = next;
+  if (textChanged)
+    [delegate textDidChange:label];
+  if (selectionChanged)
+    [delegate selectionDidChange:label];
+  _stu_isPublishingDocument = false;
+  if (!label.isSelectable && !_stu_document.selectedTextRange)
     _stu_document = nil;
-  }
 }
 
 - (BOOL)interactionShouldBegin:(UITextInteraction *__unused)interaction atPoint:(CGPoint)point
 {
   STULabel *const label = _label;
-  return label.enabled && label.isSelectable && ![label.links linkClosestToPoint:point maxDistance:label.linkTouchAreaExtensionRadius];
+  return label.enabled && label.isSelectable && ![label stu_interactiveLinkAtPoint:point];
 }
 
 @end
@@ -991,18 +961,19 @@ struct TextInputTokenizerQuery {
 
 - (void)setSelectedTextRange:(nullable UITextRange *)range
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
-  NSString *const string = document.string;
-  STULabelTextInteraction *const interaction = textInteraction(self);
-  STULabelTextInputRange *newRange = range ? validTextRange(range, string) : nil;
+  STULabelTextInteraction *const interaction = [self stu_textInteractionCreatingIfNeeded:range != nil];
+  STULabelTextInputDocument *const document = interaction.stu_document ?: (range ? textInputDocument(self) : nil);
+  STULabelTextInputRange *newRange = validTextRange(range, document.string);
   if (range && !newRange)
     return;
   newRange = selectableRange(newRange, document.textFrame);
   STULabelTextInputRange *const oldRange = document.selectedTextRange;
   if (oldRange != newRange && ![oldRange isEqual:newRange]) {
-    [interaction.stu_inputDelegate selectionWillChange:self];
-    interaction.stu_document = [document documentWithSelectedTextRange:newRange];
-    [interaction.stu_inputDelegate selectionDidChange:self];
+    id<UITextInputDelegate> const delegate = interaction.stu_inputDelegate;
+    [delegate selectionWillChange:self];
+    document.selectedTextRange = newRange;
+    interaction.stu_document = document;
+    [delegate selectionDidChange:self];
   }
   if (!self.isSelectable && !interaction.stu_document.selectedTextRange)
     interaction.stu_document = nil;
@@ -1367,8 +1338,10 @@ struct TextInputTokenizerQuery {
 
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender
 {
-  if (action == @selector(copy:))
-    return self.selectedTextRange && !self.selectedTextRange.empty;
+  if (action == @selector(copy:)) {
+    UITextRange *const range = self.selectedTextRange;
+    return range && !range.empty;
+  }
   if (action == @selector(selectAll:))
     return self.hasText;
   if (action == @selector(cut:) || action == @selector(paste:) || action == @selector(delete:)) {

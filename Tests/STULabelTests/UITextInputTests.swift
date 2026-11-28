@@ -67,14 +67,6 @@ private final class TextInputSystemActionLabel: STULabel {
 
 @MainActor
 struct UITextInputTests {
-  private func notifyTextDidDisplay(in label: STULabel) {
-    let textFrame = label.textFrame
-    label.labelLayer(
-      label.layer,
-      didDisplayTextWith: textFrame.flags,
-      in: label.bounds)
-  }
-
   private func label(
     with attributedText: NSAttributedString,
     size: CGSize,
@@ -86,8 +78,7 @@ struct UITextInputTests {
     label.maximumNumberOfLines = 0
     label.attributedText = attributedText
     label.layoutIfNeeded()
-    _ = label.textFrame
-    notifyTextDidDisplay(in: label)
+    label.layer.display()
     return label
   }
 
@@ -416,8 +407,7 @@ struct UITextInputTests {
   func `Right-to-left selection rect uses right-to-left writing direction`() throws {
     let label = label(with: "שלום עולם", size: CGSize(width: 200, height: 50))
     label.semanticContentAttribute = .forceRightToLeft
-    _ = label.textFrame
-    notifyTextDidDisplay(in: label)
+    label.layer.display()
     let input: any UITextInput = label
     let end = input.endOfDocument
     let beforeEnd = try #require(input.position(from: end, offset: -1))
@@ -473,7 +463,7 @@ struct UITextInputTests {
     input.selectedTextRange = disjoint
     label.bounds.size = CGSize(width: 35, height: 500)
     label.layoutIfNeeded()
-    notifyTextDidDisplay(in: label)
+    label.layer.display()
     let reflowed = try #require(input.selectedTextRange)
     #expect(reflowed == disjoint)
     let endRect = input.selectionRects(for: reflowed).first(where: \.containsEnd)
@@ -615,8 +605,7 @@ struct UITextInputTests {
       size: CGSize(width: 80, height: 100))
     wrappedRightToLeftLabel.semanticContentAttribute = .forceRightToLeft
     wrappedRightToLeftLabel.layoutIfNeeded()
-    _ = wrappedRightToLeftLabel.textFrame
-    notifyTextDidDisplay(in: wrappedRightToLeftLabel)
+    wrappedRightToLeftLabel.layer.display()
     let wrappedRightToLeftInput: any UITextInput = wrappedRightToLeftLabel
     var wrappedRightToLeftPosition = wrappedRightToLeftInput.beginningOfDocument
     for _ in 0...wrappedRightToLeftLabel.text.utf16.count {
@@ -796,7 +785,7 @@ struct UITextInputTests {
           label.lastLineTruncationMode = mode
           label.minimumTextScaleFactor = minimumScale
           label.layoutIfNeeded()
-          notifyTextDidDisplay(in: label)
+          label.layer.display()
           let input: any UITextInput = label
           let frame = label.textFrame
           let length = input.offset(from: input.beginningOfDocument, to: input.endOfDocument)
@@ -863,7 +852,7 @@ struct UITextInputTests {
         label.maximumNumberOfLines = 1
         label.lastLineTruncationMode = mode
         label.layoutIfNeeded()
-        notifyTextDidDisplay(in: label)
+        label.layer.display()
         let input: any UITextInput = label
         let frame = label.textFrame
         let bounds = input.firstRect(for: try #require(documentRange(for: input)))
@@ -892,7 +881,7 @@ struct UITextInputTests {
         label.maximumNumberOfLines = 1
         label.lastLineTruncationMode = mode
         label.layoutIfNeeded()
-        notifyTextDidDisplay(in: label)
+        label.layer.display()
         let input: any UITextInput = label
         var offsets: [Int] = []
         var rects: [CGRect] = []
@@ -1049,8 +1038,7 @@ struct UITextInputTests {
       size: CGSize(width: 62, height: 50))
     label.maximumNumberOfLines = 1
     label.lastLineTruncationMode = .end
-    _ = label.textFrame
-    notifyTextDidDisplay(in: label)
+    label.layer.display()
     let input: any UITextInput = label
     let visibleString = label.textFrame.truncatedAttributedString.string
     #expect(visibleString != label.text)
@@ -1128,8 +1116,7 @@ struct UITextInputTests {
       size: CGSize(width: 120, height: 50))
     label.maximumNumberOfLines = 1
     label.truncationToken = token
-    _ = label.textFrame
-    notifyTextDidDisplay(in: label)
+    label.layer.display()
 
     #expect(label.links.count == 1)
     let link = label.links[0]
@@ -1201,6 +1188,33 @@ struct UITextInputTests {
   }
 
   @Test
+  func addingLinkToDisplayedTokenRevalidatesSelection() throws {
+    let label = label(with: "A sentence long enough to truncate", size: CGSize(width: 125, height: 60))
+    label.maximumNumberOfLines = 1
+    let token = NSMutableAttributedString(string: "[more]", attributes: [.font: UIFont.systemFont(ofSize: 18)])
+    label.truncationToken = token
+    label.layer.display()
+    let input: any UITextInput = label
+    let end = input.endOfDocument
+    let start = try #require(input.position(from: end, offset: -token.length))
+    input.selectedTextRange = try #require(input.textRange(from: start, to: end))
+    #expect(input.selectedTextRange.flatMap { input.text(in: $0) } == "[more]")
+
+    let recorder = TextInputDelegateRecorder()
+    input.inputDelegate = recorder
+    let linked = NSMutableAttributedString(attributedString: token)
+    linked.addAttribute(.link, value: "more", range: NSRange(location: 0, length: linked.length))
+    label.truncationToken = linked
+    label.layer.display()
+
+    try #require(label.links.count == 1)
+    #expect(input.selectedTextRange == nil)
+    #expect(recorder.selectionWillChangeCount == 1)
+    #expect(recorder.selectionDidChangeCount == 1)
+    #expect(recorder.textDidChangeCount == 0)
+  }
+
+  @Test
   func `Editing and marked text operations are no-ops`() throws {
     let label = label(with: "unchanged", size: CGSize(width: 200, height: 50))
     let input: any UITextInput = label
@@ -1251,9 +1265,10 @@ struct UITextInputTests {
         withSender: nil))
   }
 
-  @Test
-  func `Visible text change notifies input delegate and invalidates selection`() throws {
+  @Test(arguments: [false, true])
+  func `Visible text change notifies input delegate and invalidates selection`(asynchronously: Bool) async throws {
     let label = label(with: "before", size: CGSize(width: 200, height: 50))
+    label.displaysAsynchronously = asynchronously
     let input: any UITextInput = label
     let recorder = TextInputDelegateRecorder()
     input.inputDelegate = recorder
@@ -1263,8 +1278,16 @@ struct UITextInputTests {
     recorder.selectionDidChangeCount = 0
 
     label.text = "after"
-    _ = label.textFrame
-    notifyTextDidDisplay(in: label)
+    _ = label.textFrame  // A layout query can prepare a frame before it is displayed.
+    #expect(input.selectedTextRange.flatMap { input.text(in: $0) } == "before")
+    #expect(recorder.textDidChangeCount == 0)
+    label.layer.display()
+    if asynchronously {
+      #expect(recorder.textDidChangeCount == 0)
+      for _ in 0..<500 where recorder.textDidChangeCount == 0 {
+        try await Task.sleep(for: .milliseconds(10))
+      }
+    }
 
     #expect(recorder.textWillChangeCount == 1)
     #expect(recorder.textDidChangeCount == 1)
@@ -1302,8 +1325,7 @@ struct UITextInputTests {
     recorder.selectionDidChangeCount = 0
 
     label.text = "after"
-    _ = label.textFrame
-    notifyTextDidDisplay(in: label)
+    label.layer.display()
 
     #expect(recorder.textWillChangeCount == 1)
     #expect(recorder.textDidChangeCount == 1)
@@ -1323,8 +1345,7 @@ struct UITextInputTests {
     truncatingInput.inputDelegate = truncationRecorder
     truncatingLabel.maximumNumberOfLines = 1
     truncatingLabel.lastLineTruncationMode = .end
-    _ = truncatingLabel.textFrame
-    notifyTextDidDisplay(in: truncatingLabel)
+    truncatingLabel.layer.display()
 
     #expect(truncationRecorder.textWillChangeCount == 1)
     #expect(truncationRecorder.textDidChangeCount == 1)
@@ -1397,8 +1418,7 @@ struct UITextInputTests {
 
     label.contentInsets = UIEdgeInsets(top: 5, left: 23, bottom: 0, right: 0)
     label.attributedText = NSAttributedString(string: "WWWW", attributes: [.font: font])
-    _ = label.textFrame
-    notifyTextDidDisplay(in: label)
+    label.layer.display()
 
     let newCaret = input.caretRect(for: input.endOfDocument)
     let newRange = try #require(documentRange(for: input))
@@ -1420,6 +1440,28 @@ struct UITextInputTests {
     #expect(hitOffsetDuringWillChange == oldHitOffset)
     #expect(hitOffsetDuringDidChange == newHitOffset)
     #expect(newCaret.midX > oldCaret.midX + 20)
+  }
+
+  @Test
+  func movingDisplayedTextMovesSelectionWithoutTextNotifications() throws {
+    let label = label(with: "move", size: CGSize(width: 150, height: 50))
+    label.verticalAlignment = .center
+    label.layer.display()
+    let input: any UITextInput = label
+    input.selectedTextRange = documentRange(for: input)
+    let selection = try #require(input.selectedTextRange)
+    let before = input.firstRect(for: selection)
+    let origin = label.textFrame.origin
+    let recorder = TextInputDelegateRecorder()
+    input.inputDelegate = recorder
+
+    label.bounds.size.height += 100
+    let dy = label.textFrame.origin.y - origin.y
+    try #require(dy > 0)
+    #expect(abs(input.firstRect(for: selection).minY - before.minY - dy) < 0.001)
+    #expect(input.selectedTextRange == selection)
+    #expect(recorder.textDidChangeCount == 0)
+    #expect(recorder.selectionDidChangeCount == 0)
   }
 
   @Test
@@ -1445,8 +1487,7 @@ struct UITextInputTests {
     input.inputDelegate = recorder
 
     label.attributedText = NSAttributedString(string: "a", attributes: [.font: font])
-    _ = label.textFrame
-    notifyTextDidDisplay(in: label)
+    label.layer.display()
 
     #expect(recorder.textWillChangeCount == 1)
     #expect(recorder.textDidChangeCount == 1)
@@ -1491,7 +1532,7 @@ struct UITextInputTests {
       with: text,
       size: CGSize(width: 250, height: 50))
 
-    notifyTextDidDisplay(in: label)
+    label.layer.display()
     #expect(installedContextMenuInteraction(in: label) == nil)
 
     let recorder = ContextMenuDelegateRecorder()
@@ -1542,25 +1583,39 @@ struct UITextInputTests {
     #expect(recorder.lastLink === label.links[0])
     #expect(recorder.lastLocation == linkPoint)
 
+    // Relayout can prepare new link geometry while UIKit is still interacting with the old display.
+    label.attributedText = NSAttributedString(string: "replacement")
+    try #require(label.links.count == 0)
+    let shouldBegin = try #require(label.textInteraction.delegate?.interactionShouldBegin)
+    #expect(!shouldBegin(label.textInteraction, linkPoint))
+    #expect(label.contextMenuInteraction(interaction, configurationForMenuAtLocation: linkPoint) === configuration)
+    #expect(label.selectedTextRange.flatMap { label.text(in: $0) } == "link")
+    label.layer.display()
+    #expect(shouldBegin(label.textInteraction, linkPoint))
+    #expect(label.contextMenuInteraction(interaction, configurationForMenuAtLocation: linkPoint) == nil)
+    #expect(label.selectedTextRange == nil)
+
+    label.attributedText = text
+    label.layer.display()
     #expect(
       label.contextMenuInteraction(
         interaction,
         configurationForMenuAtLocation: CGPoint(x: -100, y: -100)) == nil)
-    #expect(recorder.callCount == 1)
+    #expect(recorder.callCount == 2)
 
     recorder.configuration = nil
     #expect(
       label.contextMenuInteraction(
         interaction,
         configurationForMenuAtLocation: linkPoint) == nil)
-    #expect(recorder.callCount == 2)
+    #expect(recorder.callCount == 3)
 
     label.delegate = nil
     #expect(
       label.contextMenuInteraction(
         interaction,
         configurationForMenuAtLocation: linkPoint) == nil)
-    #expect(recorder.callCount == 2)
+    #expect(recorder.callCount == 3)
   }
 
   @Test(arguments: [false, true])
@@ -1675,6 +1730,7 @@ struct UITextInputTests {
       }
       label.text = "Redrawn with selection still disabled"
       label.layer.display()
+      #expect(!label.canPerformAction(#selector(UIResponderStandardEditActions.copy(_:)), withSender: nil))
       redrawnFrame = label.textFrame.textFrame
       // Release the frame recreated by the explicit layout query above.
       label.releasesTextFrameAfterRendering = true

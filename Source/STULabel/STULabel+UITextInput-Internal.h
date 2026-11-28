@@ -4,11 +4,7 @@
 
 #import <UIKit/UITextInteraction.h>
 
-@class STULabelTextInputRange;
-
-STULabelTextInputRange *__nonnull STULabelTextInputRangeForLink(STUTextLink *__nonnull link);
-
-@class STULabelTextInputDocument;
+UITextRange *__nonnull STULabelTextInputRangeForLink(STUTextLink *__nonnull link);
 
 /// Owns a label's UIKit text interaction and the mutable state required by its UITextInput
 /// conformance. UITextInteraction's public factory always returns UIKit's concrete class, so
@@ -16,10 +12,7 @@ STULabelTextInputRange *__nonnull STULabelTextInputRangeForLink(STUTextLink *__n
 @interface STULabelTextInteraction : NSObject <UITextInteractionDelegate>
 
 @property (nonatomic, readonly) UITextInteraction *stu_interaction;
-@property (nonatomic, weak, nullable) id<UITextInputDelegate> stu_inputDelegate;
-@property (nonatomic, strong, nullable) UITextInputStringTokenizer *stu_tokenizer;
-@property (nonatomic, strong, nullable) STULabelTextInputDocument *stu_document;
-@property (nonatomic) bool stu_isPublishingDocument;
+@property (nonatomic, readonly, nullable) STUTextLinkArray *stu_displayedLinks;
 
 - (instancetype)initWithLabel:(STULabel *)label;
 - (void)stu_invalidate;
@@ -29,6 +22,7 @@ STULabelTextInputRange *__nonnull STULabelTextInputRangeForLink(STUTextLink *__n
 
 @interface STULabel (UITextInput_Internal)
 
-- (STULabelTextInteraction *)stu_textInteraction;
+- (nullable STUTextLink *)stu_interactiveLinkAtPoint:(CGPoint)point;
+- (nullable STULabelTextInteraction *)stu_textInteractionCreatingIfNeeded:(bool)create;
 
 @end
