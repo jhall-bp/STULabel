@@ -379,43 +379,6 @@ static NSRange selectionRangeExcludingTruncationTokenLink(STULabelTextInputDocum
   return NSMakeRange(NSNotFound, 0);
 }
 
-static STUTextRectArray *rectsForRange(STULabelTextInputDocument *document, NSRange range)
-{
-  if (range.length == 0)
-    return STUTextRectArray.emptyArray;
-  STUTextFrame *const textFrame = document.textFrame;
-  return [textFrame rectsForRange:[textFrame rangeForRangeInTruncatedString:range]
-                      frameOrigin:document.frameOrigin
-                     displayScale:document.displayScale];
-}
-
-static NSUInteger selectionRectIndexContainingEndpoint(STULabelTextInputDocument *document,
-                                                       STUTextRectArray *selectionRects,
-                                                       NSString *string,
-                                                       NSRange selectionRange,
-                                                       bool start)
-{
-  if (selectionRange.length == 0)
-    return NSNotFound;
-  const NSUInteger characterIndex = start ? selectionRange.location : NSMaxRange(selectionRange) - 1;
-  const NSRange characterRange =
-      NSIntersectionRange(selectionRange, [string rangeOfComposedCharacterSequenceAtIndex:characterIndex]);
-  STUTextRectArray *const characterRects = rectsForRange(document, characterRange);
-  for (size_t j = 0; j < characterRects.rectCount; ++j) {
-    const size_t lineIndex = [characterRects textLineIndexForRectAtIndex:j];
-    const CGRect characterRect = [characterRects rectAtIndex:j];
-    const CGPoint midpoint = CGPointMake(CGRectGetMidX(characterRect), CGRectGetMidY(characterRect));
-    for (size_t i = 0; i < selectionRects.rectCount; ++i) {
-      if ([selectionRects textLineIndexForRectAtIndex:i] != lineIndex)
-        continue;
-      const CGRect rect = CGRectInset([selectionRects rectAtIndex:i], -1, -1);
-      if (CGRectContainsPoint(rect, midpoint))
-        return i;
-    }
-  }
-  return NSNotFound;
-}
-
 static STUTextFrameGraphemeClusterRange clusterAtX(STULabelTextInputDocument *document,
                                                    const STUTextFrameLine *line, CGFloat x)
 {
@@ -452,17 +415,15 @@ static const stu_label::TextInputLineCarets &lineCarets(STULabelTextInputDocumen
   return document->_carets->forLine(frameLine, document.string);
 }
 
-static CGRect lineBounds(STULabelTextInputDocument *document, const STUTextFrameLine *line)
+static CGRect lineBounds(const stu_label::TextFrameLine &line, CGPoint origin,
+                         const stu_label::TextFrameScaleAndDisplayScale &scales)
 {
   using namespace stu_label;
-  const TextFrame &frame = textFrameRef(document.textFrame);
-  const TextFrameScaleAndDisplayScale scales{frame, document.displayScale};
   TextLineVerticalPosition vertical = textLineVerticalPosition(
-      frame.lines()[line->lineIndex], scales.displayScale, VerticalEdgeInsets{},
-      VerticalOffsets{.textFrameOriginY = document.frameOrigin.y / scales.textFrameScale});
+      line, scales.displayScale, VerticalEdgeInsets{}, VerticalOffsets{.textFrameOriginY = origin.y / scales.textFrameScale});
   vertical.scale(scales.textFrameScale);
-  return CGRectMake(document.frameOrigin.x + line->originX * scales.textFrameScale,
-                    vertical.y().start, line->width * scales.textFrameScale, vertical.y().end - vertical.y().start);
+  return CGRectMake(origin.x + line.originX * scales.textFrameScale,
+                    vertical.y().start, line.width * scales.textFrameScale, vertical.y().end - vertical.y().start);
 }
 
 static CGRect caretRect(STULabelTextInputDocument *document, STULabelTextInputPosition *position)
@@ -472,11 +433,84 @@ static CGRect caretRect(STULabelTextInputDocument *document, STULabelTextInputPo
     return CGRectZero;
   const auto &carets = lineCarets(document, line);
   const auto &caret = carets.visual[carets.visualIndex(position.index, position.affinity)];
-  const CGRect bounds = lineBounds(document, line);
-  const CGFloat textScale = __STUTextFrameGetData(document.textFrame)->textScaleFactor;
-  const CGFloat width = 1 / (document.displayScale > 0 ? document.displayScale : 1);
-  return CGRectMake(bounds.origin.x + caret.x * textScale - width / 2,
+  const auto &frame = stu_label::textFrameRef(document.textFrame);
+  const CGFloat displayScale = document.displayScale;
+  const stu_label::TextFrameScaleAndDisplayScale scales{frame, displayScale};
+  const CGRect bounds = lineBounds(frame.lines()[line->lineIndex], document.frameOrigin, scales);
+  const CGFloat width = 1 / (displayScale > 0 ? displayScale : 1);
+  return CGRectMake(bounds.origin.x + caret.x * scales.textFrameScale - width / 2,
                     bounds.origin.y, width, bounds.size.height);
+}
+
+// UIKit attaches the two handles to edges of directional rectangles. Merging adjacent
+// highlights across a bidi boundary would discard the visual edge of a logical endpoint.
+template <typename Body>
+static void forEachSelectionRect(STULabelTextInputDocument *document, NSRange range,
+                                 bool firstLineOnly, Body body)
+{
+  using namespace stu_label;
+  ThreadLocalArenaAllocator::InitialBuffer<2048> buffer;
+  ThreadLocalArenaAllocator allocator{Ref{buffer}};
+  const TextFrame &frame = textFrameRef(document.textFrame);
+  TextStyleOverride selection{frame, frame.range(RangeInTruncatedString{range}), none};
+  const auto selected = selection.drawnRange.rangeInTruncatedString();
+  const TextFrameScaleAndDisplayScale scales{frame, document.displayScale};
+  const CGPoint origin = document.frameOrigin;
+  NSString *const string = document.string;
+  for (const auto &line : frame.lines()[selection.drawnLineRange]) {
+    const CGRect bounds = lineBounds(line, origin, scales);
+    Range<Int32> covered{};
+    Range<Float64> horizontal{};
+    bool rtl = false;
+    const auto emit = [&] {
+      if (covered.isEmpty())
+        return;
+      const CGRect rect = CGRectMake(bounds.origin.x + horizontal.start * scales.textFrameScale, bounds.origin.y,
+                                     (horizontal.end - horizontal.start) * scales.textFrameScale, bounds.size.height);
+      body(rect, rtl ? NSWritingDirectionRightToLeft : NSWritingDirectionLeftToRight,
+           covered.contains(selected.start), covered.contains(selected.end - 1));
+    };
+    const auto append = [&](Range<Int32> characters, Range<Float64> x, bool rightToLeft) {
+      characters = characters.intersection(selected);
+      if (characters.isEmpty())
+        return;
+      if (!covered.isEmpty() && rtl == rightToLeft && x.start <= horizontal.end &&
+          (covered.overlaps(characters) || (rtl ? characters.end == covered.start : covered.end == characters.start))) {
+        covered = covered.convexHull(characters);
+        horizontal = horizontal.convexHull(x);
+      } else {
+        emit();
+        covered = characters;
+        horizontal = {x.start, max(x.start, x.end)};
+        rtl = rightToLeft;
+      }
+    };
+
+    // Undrawn whitespace, including a newline on an empty line, has a zero-width
+    // selection at the paragraph's trailing edge, just like its caret.
+    const bool lineRTL = line.paragraphBaseWritingDirection == STUWritingDirectionRightToLeft;
+    auto whitespace = line.rangeInTruncatedStringIncludingTrailingWhitespace();
+    if (line.width > 0)
+      whitespace.start = line.rangeInTruncatedString.end;
+    if (lineRTL)
+      append(whitespace, {0, 0}, true);
+    if (line.width > 0) {
+      const Int32 originalGlyphsEnd = line.rangeInTruncatedString.end - replacesSoftHyphen(line, string);
+      line.forEachStyledGlyphSpan(&selection, [&](const StyledGlyphSpan &span, const TextStyle &, Range<Float64> x) {
+        auto characters = span.rangeInTruncatedString();
+        if (span.part == TextLinePart::insertedHyphen)
+          --characters.start; // The rendered hyphen belongs to the preceding storage character.
+        else
+          characters.end = min(characters.end, originalGlyphsEnd);
+        append(characters, x, span.writingDirection() == STUWritingDirectionRightToLeft);
+      });
+    }
+    if (!lineRTL)
+      append(whitespace, {line.width, line.width}, false);
+    emit();
+    if (firstLineOnly)
+      break;
+  }
 }
 
 // Hit testing first chooses an insertion line, including lines without glyphs.
@@ -486,25 +520,26 @@ static const STUTextFrameLine *lineClosestToY(STULabelTextInputDocument *documen
   const TextFrame &frame = textFrameRef(document.textFrame);
   if (frame.lineCount == 0)
     return nullptr;
-  const CGFloat textScale = frame.textScaleFactor;
-  const CGFloat localY = (y - document.frameOrigin.y) / textScale;
-  const CGFloat epsilon = 1 / ((document.displayScale > 0 ? document.displayScale : 1) * textScale);
+  const CGPoint origin = document.frameOrigin;
+  const CGFloat displayScale = document.displayScale;
+  const TextFrameScaleAndDisplayScale scales{frame, displayScale};
+  const CGFloat localY = (y - origin.y) / scales.textFrameScale;
+  const CGFloat epsilon = 1 / ((displayScale > 0 ? displayScale : 1) * scales.textFrameScale);
   auto range = frame.verticalSearchTable().indexRange(
       Range<Float32>{static_cast<Float32>(localY - epsilon), static_cast<Float32>(localY + epsilon)});
   if (range.isEmpty()) {
     range.start = MAX(0, range.start - 1);
     range.end = MIN(frame.lineCount, range.end + 1);
   }
-  const STUTextFrameLine *const lines = STUTextFrameDataGetLines(__STUTextFrameGetData(document.textFrame));
   const STUTextFrameLine *closest = nullptr;
   CGFloat bestDistance = CGFLOAT_MAX;
   CGFloat bestCenterDistance = CGFLOAT_MAX;
-  for (auto i = range.start; i < range.end; ++i) {
-    const CGRect bounds = lineBounds(document, lines + i);
+  for (const auto &line : frame.lines()[range]) {
+    const CGRect bounds = lineBounds(line, origin, scales);
     const CGFloat distance = MAX(0, MAX(CGRectGetMinY(bounds) - y, y - CGRectGetMaxY(bounds)));
     const CGFloat centerDistance = ABS(y - CGRectGetMidY(bounds));
     if (distance < bestDistance || (distance == bestDistance && centerDistance < bestCenterDistance)) {
-      closest = lines + i;
+      closest = &line;
       bestDistance = distance;
       bestCenterDistance = centerDistance;
     }
@@ -972,8 +1007,11 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
     return CGRectZero;
   if (r.empty)
     return caretRect(document, r.startPosition);
-  STUTextRectArray *const rects = rectsForRange(document, stringRange(r));
-  return rects.rectCount ? [rects rectAtIndex:0] : CGRectZero;
+  CGRect bounds = CGRectNull;
+  forEachSelectionRect(document, stringRange(r), true, [&](CGRect rect, NSWritingDirection, bool, bool) {
+    bounds = CGRectUnion(bounds, rect);
+  });
+  return CGRectIsNull(bounds) ? CGRectZero : bounds;
 }
 
 - (CGRect)caretRectForPosition:(UITextPosition *)position
@@ -990,22 +1028,12 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
   STULabelTextInputRange *const r = validTextRange(range, string);
   if (!r || r.empty)
     return @[];
-  const NSRange selectionRange = stringRange(r);
-  STUTextRectArray *const rects = rectsForRange(document, selectionRange);
-  const NSUInteger startRectIndex = selectionRectIndexContainingEndpoint(document, rects, string, selectionRange, true);
-  const NSUInteger endRectIndex = selectionRectIndexContainingEndpoint(document, rects, string, selectionRange, false);
-  NSMutableArray<UITextSelectionRect *> *const result = [NSMutableArray arrayWithCapacity:rects.rectCount];
-  for (size_t i = 0; i < rects.rectCount; ++i) {
-    const CGRect rect = [rects rectAtIndex:i];
-    const STUTextFrameLine *const line = STUTextFrameDataGetLines(__STUTextFrameGetData(document.textFrame))
-                                       + [rects textLineIndexForRectAtIndex:i];
-    STULabelTextSelectionRect *const selectionRect = [[STULabelTextSelectionRect alloc]
-            initWithRect:rect
-        writingDirection:(NSWritingDirection)clusterAtX(document, line, CGRectGetMidX(rect)).writingDirection
-           containsStart:i == (startRectIndex == NSNotFound ? 0 : startRectIndex)
-             containsEnd:i == (endRectIndex == NSNotFound ? rects.rectCount - 1 : endRectIndex)];
-    [result addObject:selectionRect];
-  }
+  NSMutableArray<UITextSelectionRect *> *const result = [NSMutableArray array];
+  forEachSelectionRect(document, stringRange(r), false, [&](CGRect rect, NSWritingDirection direction,
+                                                             bool containsStart, bool containsEnd) {
+    [result addObject:[[STULabelTextSelectionRect alloc] initWithRect:rect writingDirection:direction
+                                                       containsStart:containsStart containsEnd:containsEnd]];
+  });
   return result;
 }
 

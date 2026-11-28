@@ -120,16 +120,15 @@ auto TextFrameLine::rangeOfGraphemeClusterAtXOffset(Float64 xOffset) const -> Te
         const GlyphSpan glyphSpan = span.glyphSpan;
         if (glyphSpan.isEmpty())
           return {};
+        writingDirection = span.writingDirection();
         if (span.part == TextLinePart::insertedHyphen) {
           const Int32 index = rangeInTruncatedString.end - 1;
           range.start = TextFrameCompactIndex{index, IsIndexOfInsertedHyphen{true}};
           range.end = TextFrameCompactIndex{index + 1, IsIndexOfInsertedHyphen{false}};
           rangeInOriginalString.start = rangeInOriginalString.end;
-          writingDirection = paragraphBaseWritingDirection;
           xOffsetBounds = spanXOffset;
           return stop;
         }
-        writingDirection = glyphSpan.run().writingDirection();
 
         Int glyphIndex = 0;
         Float64 glyphXOffset = spanXOffset.start;

@@ -14,6 +14,12 @@
 
 namespace stu_label {
 
+// A displayed soft hyphen replaces its invisible source character. Only the
+// inserted glyph supplies that character's geometry, including in mixed bidi text.
+inline bool replacesSoftHyphen(const TextFrameLine &line, NSString *string) {
+  return line.hasInsertedHyphen && [string characterAtIndex:line.rangeInTruncatedString.end - 1] == 0x00AD;
+}
+
 // One visual stop may represent both affinities at an ordinary character boundary.
 // At bidi boundaries the distinct logical positions remain separate, even at equal x.
 struct TextInputCaret {
@@ -47,6 +53,7 @@ public:
   TextInputLineCarets(const TextFrameLine &line, NSString *string, TextInputGraphemeCache &graphemeCache) {
     ThreadLocalArenaAllocator::InitialBuffer<2048> buffer;
     ThreadLocalArenaAllocator allocator{Ref{buffer}};
+    const bool hasVisibleSoftHyphen = replacesSoftHyphen(line, string);
     const auto append = [](std::vector<TextInputCaret> &carets, NSUInteger index, CGFloat x, bool leading) {
       carets.push_back({index, x, leading ? UITextStorageDirectionForward : UITextStorageDirectionBackward});
     };
@@ -67,7 +74,7 @@ public:
     line.forEachStyledGlyphSpan(none, [&](const StyledGlyphSpan &span, const TextStyle &, Range<Float64> spanX) {
       if (span.part == TextLinePart::insertedHyphen) {
         const NSRange range = [string rangeOfComposedCharacterSequenceAtIndex:line.rangeInTruncatedString.end - 1];
-        addCluster(Range<Int>{range}, spanX, line.paragraphBaseWritingDirection == STUWritingDirectionLeftToRight);
+        addCluster(Range<Int>{range}, spanX, span.writingDirection() == STUWritingDirectionLeftToRight);
         return;
       }
       const GlyphSpan glyphs = span.glyphSpan;
@@ -89,6 +96,7 @@ public:
       Range<Int> visibleRange{0, source.count()};
       if (span.part == TextLinePart::originalString) {
         visibleRange = Range<Int>{line.rangeInOriginalString};
+        visibleRange.end -= hasVisibleSoftHyphen;
         const Range<Int> excised{span.paragraph->excisedRangeInOriginalString()};
         if (span.stringRange.start < excised.start)
           visibleRange.end = min(visibleRange.end, excised.start);

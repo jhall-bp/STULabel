@@ -34,11 +34,11 @@ struct HyphenLeftPart {
 
 static STU_INLINE HyphenLeftPart hyphenLeftPart(const NSArrayRef<CTRun*>& runs,
                                                Int trailingRunIndex,
-                                               bool isRightToLeft,
+                                               STUWritingDirection direction,
                                                Float64 lineWidth,
                                                Float64 hyphenWidth)
 {
-  const RunGlyphIndex end{trailingRunIndex + 1 - isRightToLeft, 0};
+  const RunGlyphIndex end{trailingRunIndex + (direction == STUWritingDirectionLeftToRight), 0};
   if (end.runIndex == runs.count()) {
     return {{-1, -1}, lineWidth - hyphenWidth};
   }
@@ -124,8 +124,9 @@ auto TextFrameLayouter ::breakLineAt(TextFrameLine &line,
             CFRelease(hyphenLine.line);
             return {.success = false, .ctLineWidthWithoutHyphen = ctLineWidth};
           }
+          const auto hyphenDirection = run.writingDirection();
           const auto [leftPartEnd, leftPartWidth] =
-              hyphenLeftPart(runs, trailingRunIndex, run.isRightToLeft(), width, hyphenLine.width);
+              hyphenLeftPart(runs, trailingRunIndex, hyphenDirection, width, hyphenLine.width);
           const TextStyle *const style =
               &firstOriginalStringStyle(line)->styleForStringIndex(narrow_cast<Int32>(stringIndex - 1));
           STU_ASSUME(hyphenLine.line != nullptr);
@@ -146,6 +147,7 @@ auto TextFrameLayouter ::breakLineAt(TextFrameLine &line,
                   .tokenStylesOffset = (const Byte *)style - originalStringStyles_.dataBegin(),
                   .hyphen = {.runIndex = hyphenLine.runIndex,
                              .glyphIndex = hyphenLine.glyphIndex,
+                             .writingDirection = hyphenDirection,
                              .xOffset = hyphenLine.xOffset},
               }});
           return {.success = true, .ctLineWidthWithoutHyphen = ctLineWidth};
@@ -207,9 +209,9 @@ void TextFrameLayouter::justifyLine(STUTextFrameLine &line) const
   if (!line.hasInsertedHyphen) {
     line.leftPartWidth = line.width;
   } else {
+    line._insertedHyphenWritingDirection = GlyphRunRef{runs[trailingRunIndex]}.writingDirection();
     const auto [leftPartEnd, leftPartWidth] =
-        hyphenLeftPart(runs, trailingRunIndex, GlyphRunRef{runs[trailingRunIndex]}.isRightToLeft(),
-                       width, line.tokenWidth);
+        hyphenLeftPart(runs, trailingRunIndex, line._insertedHyphenWritingDirection, width, line.tokenWidth);
     line._leftPartEnd = leftPartEnd;
     line._rightPartStart = leftPartEnd;
     line.leftPartWidth = narrow_cast<Float32>(leftPartWidth);

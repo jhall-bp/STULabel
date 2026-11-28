@@ -297,6 +297,93 @@ struct UITextInputTests {
   }
 
   @Test
+  func `Mixed-direction selection keeps both handles and encloses the first line`() throws {
+    let label = label(with: "אבג abc דהו\nsecond line", size: CGSize(width: 250, height: 100))
+    let input: any UITextInput = label
+    let beginning = input.beginningOfDocument
+    func range(_ indices: Range<Int>) throws -> UITextRange {
+      let start = try #require(input.position(from: beginning, offset: indices.lowerBound))
+      let end = try #require(input.position(from: beginning, offset: indices.upperBound))
+      return try #require(input.textRange(from: start, to: end))
+    }
+
+    let disjoint = try range(1..<6)
+    let rects = input.selectionRects(for: disjoint)
+    let starts = rects.filter(\.containsStart)
+    let ends = rects.filter(\.containsEnd)
+    #expect(starts.count == 1)
+    #expect(ends.count == 1)
+    let start = try #require(starts.first)
+    let end = try #require(ends.first)
+    #expect(start.writingDirection == .rightToLeft)
+    #expect(end.writingDirection == .leftToRight)
+    #expect(start.rect.minX > end.rect.maxX)
+    #expect(input.firstRect(for: disjoint) == rects.reduce(CGRect.null) { $0.union($1.rect) })
+
+    // Selecting the whole Latin run makes the highlight contiguous. The end
+    // handle still belongs to that run, at its right edge.
+    let touching = try range(1..<7)
+    let touchingRects = input.selectionRects(for: touching)
+    let touchingStartRect = touchingRects.first(where: \.containsStart)
+    let touchingEndRect = touchingRects.first(where: \.containsEnd)
+    let touchingStart = try #require(touchingStartRect)
+    let touchingEnd = try #require(touchingEndRect)
+    #expect(touchingStart.writingDirection == .rightToLeft)
+    #expect(touchingEnd.writingDirection == .leftToRight)
+    #expect(abs(touchingStart.rect.minX - touchingEnd.rect.maxX) < 0.001)
+
+    let multiline = try range(1..<16)
+    let firstLine = try range(1..<11)
+    #expect(input.firstRect(for: multiline) == input.firstRect(for: firstLine))
+
+    input.selectedTextRange = disjoint
+    label.bounds.size = CGSize(width: 35, height: 500)
+    label.layoutIfNeeded()
+    notifyTextDidDisplay(in: label)
+    let reflowed = try #require(input.selectedTextRange)
+    #expect(reflowed == disjoint)
+    let endRect = input.selectionRects(for: reflowed).first(where: \.containsEnd)
+    let endAfterWrap = try #require(endRect)
+    #expect(endAfterWrap.rect.minY > input.firstRect(for: reflowed).minY)
+  }
+
+  @Test
+  func `A line of zero-width non-whitespace text retains both selection endpoints`() throws {
+    let input: any UITextInput = label(with: "\u{2060}\u{2060}", size: CGSize(width: 150, height: 60))
+    let range = try #require(documentRange(for: input))
+    let rects = input.selectionRects(for: range)
+    #expect(rects.count == 1)
+    let selection = try #require(rects.first)
+    #expect(selection.containsStart && selection.containsEnd)
+    #expect(selection.rect.width == 0 && selection.rect.height > 0)
+    #expect(input.firstRect(for: range) == selection.rect)
+  }
+
+  @Test
+  func `A rendered soft hyphen takes its source run's direction and owns its handles`() throws {
+    let font = try #require(UIFont(name: "HelveticaNeue", size: 18))
+    let prefix = NSAttributedString(string: "Test:", attributes: [.font: font])
+    let prefixWidth = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(prefix), nil, nil, nil)
+    let text = NSAttributedString(string: "Test:دامي\u{00AD}دى", attributes: [.font: font])
+    let label = label(with: text, size: CGSize(width: ceil(prefixWidth + 32.85), height: 120))
+    let line = try #require(label.textFrame.textFrame.lines.first)
+    try #require(line.hasInsertedHyphen)
+    let input: any UITextInput = label
+    let before = try #require(input.position(from: input.beginningOfDocument, offset: 9))
+    let after = try #require(input.position(from: before, offset: 1))
+    let hyphen = try #require(input.textRange(from: before, to: after))
+    let rects = input.selectionRects(for: hyphen)
+    #expect(rects.count == 1)
+    let rect = try #require(rects.first)
+    #expect(rect.containsStart && rect.containsEnd)
+    #expect(rect.writingDirection == .rightToLeft)
+    #expect(rect.rect.width > 0)
+    let left = try #require(input.position(within: hyphen, farthestIn: .left))
+    #expect(abs(input.caretRect(for: before).midX - rect.rect.maxX) < 0.001)
+    #expect(abs(input.caretRect(for: left).midX - rect.rect.minX) < 0.001)
+  }
+
+  @Test
   func `Visual caret movement retains affinity at bidirectional boundaries`() throws {
     let label = label(with: "abc אבג", size: CGSize(width: 200, height: 50))
     let input: any UITextInput = label
