@@ -2,7 +2,8 @@
 
 Run `just benchmark 'TextFrameLayoutBenchmarks/preshapedMultilingualLayout()'` from the
 package root. The recipe selects Release and enables the benchmark in the test process.
-In Xcode, configure the package scheme's Test action to use Release and the
+In Xcode, select the [package test simulator](../README.md#running-the-tests),
+configure the package scheme's Test action to use Release and the
 [benchmark test plan](../STULabel-Release.xctestplan), then run only the selected method.
 Do not run other tests or background rendering while collecting timings.
 

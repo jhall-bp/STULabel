@@ -109,13 +109,11 @@ The STULabel source contains an [LLDB Python script](Source/STULabel/stu_label_l
   
 ## Running the tests
 
-For reproducible Release layout measurements, follow [the benchmark instructions and recorded results](Benchmarks/README.md).
+Open the package in Xcode 27.2, select the `STULabel-Package` scheme and the **iPhone 18 Pro (iOS 27.2)** simulator, then run the tests. CI runs `just test` on the same simulator for all three test targets (Swift, Objective-C ARC, and Objective-C no-ARC). `just test-fast` and the [Release benchmarks](Benchmarks/README.md) use it too.
 
-Open the package in Xcode, select the `STULabel-Package` scheme and **iPhone 17 (iOS 27.0)**, then run the tests. `just test` uses the same pinned destination and runs the Swift, Objective-C ARC, and Objective-C no-ARC targets.
+The checked-in image references were recorded on iOS 27.0 and verified on iOS 27.2. Core Text font rasterization can change glyph-edge pixels across OS versions. Reproduce any differences on the pinned simulator before changing reference images or tolerances.
 
-The checked-in image references were recorded on iOS 27.0. Core Text font rasterization differs across OS versions; an iOS 26.2 run can produce correct layout with different glyph-edge pixels. Keep the snapshot runtime fixed instead of rerecording references or loosening comparisons to accommodate a different OS. Nonvisual correctness tests can also run on supported iOS 26 destinations.
-
-SnapshotTesting is temporarily pinned to 1.18.9 because 1.19.x can read beyond grayscale or RGB image buffers while producing a failure image. `SnapshotComparisonTests` exercises that failure-reporting path, including perceptual comparison; run it on both supported runtimes before upgrading the dependency. Snapshot failure images remain available at the paths printed in the test log; this version does not attach them directly to Swift Testing issues.
+SnapshotTesting is temporarily pinned to 1.18.9 because 1.19.x can read beyond grayscale or RGB image buffers while producing a failure image. Run `SnapshotComparisonTests` before upgrading the dependency. It exercises that failure-reporting path, including perceptual comparison. This version reports snapshot failure images through paths in the test log.
 
 ## Support
 

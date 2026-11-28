@@ -12,8 +12,8 @@ demo_scheme := "Demo"
 consumer_workspace := "Integration/PackageConsumer/.swiftpm/xcode/package.xcworkspace"
 consumer_scheme := "STULabelConsumer"
 unicode_version := "17.0.0"
-# Snapshot references use the iOS 27.0 font rasterizer; keep this runtime explicit.
-simulator_destination := env("SIMULATOR_DESTINATION", "platform=iOS Simulator,OS=27.0,name=iPhone 17")
+# Use the same simulator for tests, snapshots, and benchmarks.
+simulator_destination := env("SIMULATOR_DESTINATION", "platform=iOS Simulator,OS=27.2,name=iPhone 18 Pro")
 package_command := "xcodebuild -scheme " + package_scheme + " -derivedDataPath " + package_derived_data_dir
 package_xcodebuild := package_command + " -quiet"
 demo_xcodebuild := "xcodebuild -project " + demo_project + " -scheme " + demo_scheme + " -quiet -derivedDataPath " + demo_derived_data_dir
@@ -80,7 +80,7 @@ build-consumer:
 
 # Build the complete package test suite for the iOS simulator.
 build-for-testing: resolve
-    {{ package_xcodebuild }} -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' build-for-testing {{ xcode_build_settings }} {{ lto_flags }}
+    {{ package_xcodebuild }} -configuration Debug -destination '{{ simulator_destination }}' build-for-testing {{ xcode_build_settings }} {{ lto_flags }}
 
 # Run every SwiftPM test target: Swift, Objective-C ARC, and Objective-C no-ARC.
 test: build-for-testing
