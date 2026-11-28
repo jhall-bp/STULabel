@@ -352,34 +352,49 @@ static STULabelTextInputRange *selectedTextRange(STULabel *self)
   return interaction.stu_document.selectedTextRange;
 }
 
-static NSRange truncationTokenLinkRange(STULabelTextInputDocument *document)
+// A UITextRange is contiguous. Keep the first selectable run in the requested range.
+static STULabelTextInputRange *selectableRange(STULabelTextInputRange *requested, STUTextFrame *textFrame)
 {
-  STUTextFrame *const textFrame = document.textFrame;
-  const NSRange tokenRange = STUTextFrameRangeGetRangeInTruncatedString(textFrame.rangeOfLastTruncationToken);
-  if (tokenRange.length == 0)
-    return NSMakeRange(NSNotFound, 0);
-  for (STUTextLink *const link in document.links) {
-    const NSRange tokenLinkRange = NSIntersectionRange(tokenRange, link.rangeInTruncatedString);
-    if (tokenLinkRange.length != 0)
-      return tokenLinkRange;
-  }
-  return NSMakeRange(NSNotFound, 0);
-}
+  using namespace stu_label;
+  constexpr auto flags = STUTextFrameIsTruncated | STUTextFrameHasLink;
+  if (!requested || requested.empty)
+    return requested;
 
-static NSRange selectionRangeExcludingTruncationTokenLink(STULabelTextInputDocument *document, NSRange range)
-{
-  const NSRange linkRange = truncationTokenLinkRange(document);
-  if (linkRange.location == NSNotFound || NSIntersectionRange(range, linkRange).length == 0) {
-    return range;
+  const TextFrame &frame = textFrameRef(textFrame);
+  if ((frame.flags & flags) != flags)
+    return requested;
+  NSUInteger start = requested.startPosition.index;
+  const NSUInteger end = requested.endPosition.index;
+  const auto clippedRange = [&](NSUInteger clippedEnd) {
+    // Retain the visual affinity of each endpoint that survives clipping.
+    auto *const first = start == requested.startPosition.index ? requested.startPosition : textPosition(start);
+    auto *const last = clippedEnd == end ? requested.endPosition : textPosition(clippedEnd, UITextStorageDirectionBackward);
+    return [[STULabelTextInputRange alloc] initWithStart:first end:last];
+  };
+  const auto &first = frame.paragraph(frame.index(IndexInTruncatedString{start}));
+  for (auto p = &first; p != frame.paragraphs().end() && p->rangeInTruncatedString.start < (NSInteger)end; ++p) {
+    if (!p->truncationTokenLength)
+      continue;
+    const NSRange token = NSRange(p->rangeOfTruncationTokenInTruncatedString());
+    const NSRange overlap = NSIntersectionRange(token, NSMakeRange(start, end - start));
+    if (!overlap.length)
+      continue;
+
+    for (NSUInteger i = overlap.location; i < NSMaxRange(overlap);) {
+      NSRange run;
+      id link = [p->truncationToken attribute:NSLinkAttributeName atIndex:i - token.location effectiveRange:&run];
+      i = token.location + NSMaxRange(run);
+      if (!link)
+        continue;
+      const NSUInteger linkStart = token.location + run.location;
+      if (start < linkStart)
+        return clippedRange(linkStart);
+      start = i;
+      if (start >= end)
+        return nil;
+    }
   }
-  if (range.location < linkRange.location) {
-    return NSMakeRange(range.location, linkRange.location - range.location);
-  }
-  const NSUInteger linkEnd = NSMaxRange(linkRange);
-  const NSUInteger rangeEnd = NSMaxRange(range);
-  if (rangeEnd > linkEnd)
-    return NSMakeRange(linkEnd, rangeEnd - linkEnd);
-  return NSMakeRange(NSNotFound, 0);
+  return start == requested.startPosition.index ? requested : clippedRange(end);
 }
 
 static STUTextFrameGraphemeClusterRange clusterAtX(STULabelTextInputDocument *document,
@@ -982,15 +997,7 @@ struct TextInputTokenizerQuery {
   STULabelTextInputRange *newRange = range ? validTextRange(range, string) : nil;
   if (range && !newRange)
     return;
-  if (newRange) {
-    const NSRange normalizedRange = selectionRangeExcludingTruncationTokenLink(document, stringRange(newRange));
-    if (normalizedRange.location == NSNotFound) {
-      newRange = nil;
-    } else if (normalizedRange.location != newRange.startPosition.index ||
-               NSMaxRange(normalizedRange) != newRange.endPosition.index) {
-      newRange = textRange(normalizedRange);
-    }
-  }
+  newRange = selectableRange(newRange, document.textFrame);
   STULabelTextInputRange *const oldRange = document.selectedTextRange;
   if (oldRange != newRange && ![oldRange isEqual:newRange]) {
     [interaction.stu_inputDelegate selectionWillChange:self];

@@ -1165,6 +1165,42 @@ struct UITextInputTests {
   }
 
   @Test
+  func selectionExcludesLinksInEveryTruncationScope() throws {
+    let font = UIFont.systemFont(ofSize: 18)
+    let token = NSMutableAttributedString(string: "[A/B]", attributes: [.font: font])
+    for (offset, value) in [(1, "first"), (3, "second")] {
+      token.addAttribute(.link, value: value, range: NSRange(location: offset, length: 1))
+    }
+    let text = NSMutableAttributedString(string: "")
+    for line in ["First paragraph long enough to wrap.\n", "Second paragraph long enough to wrap."] {
+      let scope = STUTruncationScope(maximumNumberOfLines: 1, lastLineTruncationMode: .end, truncationToken: token)
+      text.append(NSAttributedString(string: line, attributes: [.font: font, .stuTruncationScope: scope]))
+    }
+    let label = label(with: text, size: CGSize(width: 125, height: 100))
+    let input: any UITextInput = label
+    try #require(label.links.count == 4)
+    for i in 0..<label.links.count {
+      let range = label.links[i].rangeInTruncatedString
+      let start = try #require(input.position(from: input.beginningOfDocument, offset: range.location))
+      let end = try #require(input.position(from: start, offset: range.length))
+      input.selectedTextRange = try #require(input.textRange(from: start, to: end))
+      #expect(input.selectedTextRange == nil)
+    }
+
+    // Clipping the linked "B" from "B]" must preserve the affinity of the surviving end.
+    let finalLink = label.links[3].rangeInTruncatedString
+    let start = try #require(input.position(from: input.beginningOfDocument, offset: finalLink.location))
+    let bracket = try #require(input.position(from: start, offset: 1))
+    let end = try #require(input.position(from: bracket, offset: 1))
+    input.selectedTextRange = try #require(input.textRange(from: bracket, to: end))
+    label.selectionAffinity = .backward
+    let backwardEnd = try #require(input.selectedTextRange?.end)
+    input.selectedTextRange = try #require(input.textRange(from: start, to: backwardEnd))
+    #expect(input.selectedTextRange.flatMap { input.text(in: $0) } == "]")
+    #expect(label.selectionAffinity == .backward)
+  }
+
+  @Test
   func `Editing and marked text operations are no-ops`() throws {
     let label = label(with: "unchanged", size: CGSize(width: 200, height: 50))
     let input: any UITextInput = label
