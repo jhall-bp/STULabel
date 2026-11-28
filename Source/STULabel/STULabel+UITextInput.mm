@@ -66,8 +66,10 @@
 - (instancetype)initWithStart:(STULabelTextInputPosition *)start end:(STULabelTextInputPosition *)end
 {
   if ((self = [super init])) {
-    _startPosition = [start copy];
     _endPosition = [end copy];
+    // A collapsed range has one visual caret even when its endpoints arrive
+    // with different affinities at a soft wrap or a bidirectional boundary.
+    _startPosition = start.index == end.index ? _endPosition : [start copy];
   }
   return self;
 }
@@ -81,7 +83,7 @@
 }
 - (BOOL)isEmpty
 {
-  return _startPosition.index == _endPosition.index;
+  return _startPosition == _endPosition;
 }
 - (id)copyWithZone:(NSZone *__unused)zone
 {
@@ -335,6 +337,16 @@ static STU_INLINE STULabelTextInputDocument *textInputDocument(STULabel *self)
   STULabelTextInteraction *const interaction = textInteraction(self);
   updateVisibleDocument(self, interaction);
   return interaction.stu_document;
+}
+
+static STULabelTextInputRange *selectedTextRange(STULabel *self)
+{
+  STULabelTextInteraction *const interaction = textInteraction(self);
+  // Asking about a selection on an inactive label doesn't require a text frame.
+  if (!interaction.stu_document)
+    return nil;
+  updateVisibleDocument(self, interaction);
+  return interaction.stu_document.selectedTextRange;
 }
 
 static NSRange truncationTokenLinkRange(STULabelTextInputDocument *document)
@@ -697,7 +709,6 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
     _interaction = [UITextInteraction textInteractionForMode:UITextInteractionModeNonEditable];
     _interaction.delegate = self;
     _interaction.textInput = label;
-    _stu_selectionAffinity = UITextStorageDirectionForward;
   }
   return self;
 }
@@ -760,7 +771,7 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
 
 - (nullable UITextRange *)selectedTextRange
 {
-  return textInputDocument(self).selectedTextRange;
+  return selectedTextRange(self);
 }
 
 - (void)setSelectedTextRange:(nullable UITextRange *)range
@@ -1113,11 +1124,16 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
 }
 - (UITextStorageDirection)selectionAffinity
 {
-  return textInteraction(self).stu_selectionAffinity;
+  STULabelTextInputRange *const range = selectedTextRange(self);
+  return range ? range.endPosition.affinity : UITextStorageDirectionForward;
 }
 - (void)setSelectionAffinity:(UITextStorageDirection)selectionAffinity
 {
-  textInteraction(self).stu_selectionAffinity = selectionAffinity;
+  STULabelTextInputRange *const range = selectedTextRange(self);
+  if (!range || range.endPosition.affinity == selectionAffinity)
+    return;
+  STULabelTextInputPosition *const end = textPosition(range.endPosition.index, selectionAffinity);
+  self.selectedTextRange = [[STULabelTextInputRange alloc] initWithStart:range.startPosition end:end];
 }
 
 - (void)copy:(id __unused)sender

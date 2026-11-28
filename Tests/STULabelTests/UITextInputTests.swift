@@ -773,6 +773,22 @@ struct UITextInputTests {
       #expect(input.caretRect(for: endOfFirstLine).midY < input.caretRect(for: startOfSecondLine).midY)
       #expect(input.position(from: endOfFirstLine, in: .up, offset: 1) == nil)
 
+      let collapsed = try #require(input.textRange(from: startOfSecondLine, to: endOfFirstLine))
+      input.selectedTextRange = collapsed
+      #expect(label.selectionAffinity == .backward)
+      #expect(input.firstRect(for: collapsed) == input.caretRect(for: endOfFirstLine))
+      label.selectionAffinity = .forward
+      let caret = try #require(input.selectedTextRange)
+      #expect(caret.isEmpty)
+      #expect(caret.start == startOfSecondLine)
+      #expect(caret.end == startOfSecondLine)
+
+      input.selectedTextRange = try #require(input.textRange(from: beforeEnd, to: startOfSecondLine))
+      label.selectionAffinity = .backward
+      let selection = try #require(input.selectedTextRange)
+      #expect(selection.start == beforeEnd)
+      #expect(selection.end == endOfFirstLine)
+
       let down = try #require(input.position(from: endOfFirstLine, in: .down, offset: 1))
       #expect(abs(input.caretRect(for: down).midY - input.caretRect(for: startOfSecondLine).midY) < 0.5)
       let up = try #require(input.position(from: down, in: .up, offset: 1))
