@@ -20,6 +20,23 @@ inline bool replacesSoftHyphen(const TextFrameLine &line, NSString *string) {
   return line.hasInsertedHyphen && [string characterAtIndex:line.rangeInTruncatedString.end - 1] == 0x00AD;
 }
 
+inline bool isMonotonicInParagraphDirection(CTRunStatus status, bool paragraphRTL) {
+  return !(status & kCTRunStatusNonMonotonic) && bool(status & kCTRunStatusRightToLeft) == paragraphRTL;
+}
+
+// Ordinary trailing whitespace belongs to the visual line. Its hard break
+// separates two lines, including when the break occupies two UTF-16 units.
+inline NSUInteger lineEndExcludingTerminator(const STUTextFrameLine *line, NSString *string) {
+  const NSUInteger whitespace = line->trailingWhitespaceInTruncatedStringLength;
+  const NSUInteger end = line->rangeInTruncatedString.end + whitespace;
+  if (whitespace == 0)
+    return end;
+  const unichar last = [string characterAtIndex:end - 1];
+  if (!isLineTerminator(last))
+    return end;
+  return end - 1 - (last == '\n' && whitespace > 1 && [string characterAtIndex:end - 2] == '\r');
+}
+
 // One visual stop may represent both affinities at an ordinary character boundary.
 // At bidi boundaries the distinct logical positions remain separate, even at equal x.
 struct TextInputCaret {
@@ -27,6 +44,9 @@ struct TextInputCaret {
   CGFloat x;
   UITextStorageDirection affinity;
   bool hasBothAffinities = false;
+  enum : uint8_t { leftSide = 1, rightSide = 2 };
+  uint8_t glyphSides = 0;
+  uint8_t runsOpposingParagraph = 0;
 
   UITextStorageDirection affinityForMovement(bool right) const {
     return !right && hasBothAffinities
@@ -49,13 +69,19 @@ class TextInputLineCarets {
 
 public:
   std::vector<TextInputCaret> visual;
+  bool needsVisualTokenizerLookup;
 
-  TextInputLineCarets(const TextFrameLine &line, NSString *string, TextInputGraphemeCache &graphemeCache) {
+  TextInputLineCarets(const TextFrameLine &line, NSString *string, TextInputGraphemeCache &graphemeCache)
+      : needsVisualTokenizerLookup{line._tokenCTLine != nullptr} {
     ThreadLocalArenaAllocator::InitialBuffer<2048> buffer;
     ThreadLocalArenaAllocator allocator{Ref{buffer}};
     const bool hasVisibleSoftHyphen = replacesSoftHyphen(line, string);
-    const auto append = [](std::vector<TextInputCaret> &carets, NSUInteger index, CGFloat x, bool leading) {
-      carets.push_back({index, x, leading ? UITextStorageDirectionForward : UITextStorageDirectionBackward});
+    const auto append = [](std::vector<TextInputCaret> &carets, NSUInteger index, CGFloat x, bool leading,
+                           uint8_t glyphSides = 0, bool opposite = false) {
+      carets.push_back({.index = index, .x = x,
+                        .affinity = leading ? UITextStorageDirectionForward : UITextStorageDirectionBackward,
+                        .glyphSides = glyphSides,
+                        .runsOpposingParagraph = static_cast<uint8_t>(opposite ? glyphSides : 0)});
     };
     struct Cluster {
       Range<Float64> x;
@@ -71,6 +97,8 @@ public:
       if (!inserted)
         it->second.x = it->second.x.convexHull(x);
     };
+    const bool paragraphRTL = line.paragraphBaseWritingDirection == STUWritingDirectionRightToLeft;
+    Int32 previousBoundary = paragraphRTL ? line.rangeInOriginalString.end : line.rangeInOriginalString.start;
     line.forEachStyledGlyphSpan(none, [&](const StyledGlyphSpan &span, const TextStyle &, Range<Float64> spanX) {
       if (span.part == TextLinePart::insertedHyphen) {
         const NSRange range = [string rangeOfComposedCharacterSequenceAtIndex:line.rangeInTruncatedString.end - 1];
@@ -80,7 +108,11 @@ public:
       const GlyphSpan glyphs = span.glyphSpan;
       if (glyphs.isEmpty())
         return;
-      const bool leftToRight = !glyphs.run().isRightToLeft();
+      const auto status = glyphs.run().status();
+      const bool leftToRight = !(status & kCTRunStatusRightToLeft);
+      needsVisualTokenizerLookup |= !isMonotonicInParagraphDirection(status, paragraphRTL)
+          || (paragraphRTL ? span.stringRange.end > previousBoundary : span.stringRange.start < previousBoundary);
+      previousBoundary = paragraphRTL ? span.stringRange.start : span.stringRange.end;
       const auto indices = glyphs.stringIndicesArray();
       // Sorting just the visible indices also handles non-monotonic runs without
       // repeatedly scanning the full (potentially mostly truncated) Core Text run.
@@ -139,28 +171,36 @@ public:
         x = nextX;
       }
     });
+    const bool leftToRight = !paragraphRTL;
     for (const auto &[range, cluster] : clusters) {
-      append(visual, cluster.leftToRight ? range.first : range.second, cluster.x.start, cluster.leftToRight);
-      append(visual, cluster.leftToRight ? range.second : range.first, cluster.x.end, !cluster.leftToRight);
+      const bool hasWidth = !cluster.x.isEmpty();
+      const bool opposite = cluster.leftToRight != leftToRight;
+      append(visual, cluster.leftToRight ? range.first : range.second, cluster.x.start, cluster.leftToRight,
+             hasWidth ? TextInputCaret::rightSide : 0, opposite);
+      append(visual, cluster.leftToRight ? range.second : range.first, cluster.x.end, !cluster.leftToRight,
+             hasWidth ? TextInputCaret::leftSide : 0, opposite);
     }
 
     // STULabel does not draw trailing whitespace. Its insertion positions belong
     // at the logical end of the line, rather than having no caret rectangle.
-    const bool leftToRight = line.paragraphBaseWritingDirection == STUWritingDirectionLeftToRight;
     const CGFloat trailingX = leftToRight ? line.width : 0;
-    std::vector<TextInputCaret> trailing;
-    const NSUInteger end = line.rangeInTruncatedString.end + line.trailingWhitespaceInTruncatedStringLength;
-    for (NSUInteger index = line.rangeInTruncatedString.end; index < end;) {
-      const NSUInteger next = MIN(NSMaxRange([string rangeOfComposedCharacterSequenceAtIndex:index]), end);
-      append(trailing, index, trailingX, true);
-      append(trailing, next, trailingX, false);
-      index = next;
-    }
-    if (leftToRight) {
-      visual.insert(visual.end(), trailing.begin(), trailing.end());
-    } else {
-      std::reverse(trailing.begin(), trailing.end());
-      visual.insert(visual.begin(), trailing.begin(), trailing.end());
+    if (line.trailingWhitespaceInTruncatedStringLength > 0) {
+      const NSStringRef source{string};
+      const Int end = line.rangeInTruncatedString.end + line.trailingWhitespaceInTruncatedStringLength;
+      std::vector<TextInputCaret> trailing;
+      for (Int index = line.rangeInTruncatedString.end; index < end;) {
+        const Int next = min(source.endIndexOfGraphemeClusterAt(index), end);
+        append(trailing, index, trailingX, true);
+        // The offset after a hard break belongs to the next line, including for hit testing.
+        if (next < end || line.isLastLine || sign_cast(next) == lineEndExcludingTerminator(&line, string))
+          append(trailing, next, trailingX, false);
+        index = next;
+      }
+      if (leftToRight) {
+        visual.insert(visual.end(), trailing.begin(), trailing.end());
+      } else {
+        visual.insert(visual.begin(), trailing.rbegin(), trailing.rend());
+      }
     }
     if (visual.empty())
       visual.push_back({(NSUInteger)line.rangeInTruncatedString.start, trailingX, UITextStorageDirectionForward});
@@ -171,6 +211,8 @@ public:
     for (const auto caret : visual) {
       if (count && visual[count - 1].index == caret.index && visual[count - 1].x == caret.x) {
         visual[count - 1].hasBothAffinities |= visual[count - 1].affinity != caret.affinity;
+        visual[count - 1].glyphSides |= caret.glyphSides;
+        visual[count - 1].runsOpposingParagraph |= caret.runsOpposingParagraph;
       } else {
         visual[count++] = caret;
       }
@@ -201,6 +243,21 @@ public:
     else if (it == logicalPositions_.end())
       --it;
     return it->visualIndex;
+  }
+
+  const TextInputCaret &caretBorderingGlyph(size_t i, uint8_t side) const {
+    const auto &caret = visual[i];
+    if (!(caret.glyphSides & side) && caret.x > visual.front().x && caret.x < visual.back().x) {
+      // At a bidi junction two storage offsets can occupy the same x. Start
+      // from the offset of the glyph on the side requested by the tokenizer.
+      while (i > 0 && visual[i - 1].x == caret.x)
+        --i;
+      for (; i < visual.size() && visual[i].x == caret.x; ++i) {
+        if (visual[i].glyphSides & side)
+          return visual[i];
+      }
+    }
+    return caret;
   }
 };
 

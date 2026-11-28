@@ -9,6 +9,8 @@
 #import "Internal/TextInputCarets.hpp"
 #import "Internal/TextLineSpansPath.hpp"
 
+using stu_label::lineEndExcludingTerminator;
+
 @interface STULabelTextInputPosition : UITextPosition <NSCopying> {
 @private
   NSUInteger _index;
@@ -400,10 +402,16 @@ static const STUTextFrameLine *lineForPosition(STULabelTextInputDocument *docume
   const STUTextFrameData *const data = __STUTextFrameGetData(textFrame);
   if (data->lineCount == 0)
     return nullptr;
-  // A backward-affinity position at a soft wrap belongs to the preceding visual line.
-  const NSUInteger index = position.index - (position.affinity == UITextStorageDirectionBackward && position.index > 0);
+  const NSUInteger index = position.index;
   const STUTextFrameRange range = [textFrame rangeForRangeInTruncatedString:NSMakeRange(index, 0)];
-  return STUTextFrameDataGetLines(data) + MIN((int32_t)range.start.lineIndex, data->lineCount - 1);
+  const auto *line = STUTextFrameDataGetLines(data) + MIN((int32_t)range.start.lineIndex, data->lineCount - 1);
+  // A soft wrap shares an offset across lines. After a hard break both
+  // affinities belong to the new line.
+  if (position.affinity == UITextStorageDirectionBackward && line->lineIndex > 0
+      && index == (NSUInteger)line->rangeInTruncatedString.start
+      && index == lineEndExcludingTerminator(line - 1, document.string))
+    --line;
+  return line;
 }
 
 static const stu_label::TextInputLineCarets &lineCarets(STULabelTextInputDocument *document,
@@ -633,13 +641,14 @@ static STULabelTextInputPosition *positionInHorizontalDirection(STULabelTextInpu
   const auto navigationBounds = [](const STUTextFrameLine *line, const stu_label::TextInputLineCarets &carets) {
     size_t first = 0;
     size_t last = carets.visual.size() - 1;
-    // Crossing the last trailing whitespace character already enters the next
-    // line. Do not add another stop at that character's coincident trailing edge.
+    // A soft wrap after whitespace has a backward caret on this line. Crossing
+    // the whitespace already enters the next line during arrow navigation.
     if (!line->isLastLine && line->trailingWhitespaceInTruncatedStringLength > 0 && first != last) {
+      const NSUInteger end = line->rangeInTruncatedString.end + line->trailingWhitespaceInTruncatedStringLength;
       if (line->paragraphBaseWritingDirection == STUWritingDirectionLeftToRight)
-        --last;
+        last -= carets.visual[last].index == end;
       else
-        ++first;
+        first += carets.visual[first].index == end;
     }
     return std::pair{first, last};
   };
@@ -729,6 +738,161 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
   }
   return best ? textPosition(best->index, bestAffinity) : range.startPosition;
 }
+
+static STULabelTextInputPosition *lineTokenBoundary(const STUTextFrameLine *line, NSString *string, bool end)
+{
+  const NSUInteger start = line->rangeInTruncatedString.start;
+  const NSUInteger index = end ? lineEndExcludingTerminator(line, string) : start;
+  return textPosition(index, index == start ? UITextStorageDirectionForward : UITextStorageDirectionBackward);
+}
+
+struct TextInputTokenizerQuery {
+  STULabelTextInputDocument *document = nil;
+  const STUTextFrameLine *line = nullptr;
+  NSUInteger index = 0;
+  UITextPosition *origin;
+  UITextDirection direction;
+
+  TextInputTokenizerQuery(STULabel *label, UITextPosition *position, UITextGranularity granularity, UITextDirection dir)
+  : origin{position}, direction{dir}
+  {
+    const bool horizontal = dir == UITextLayoutDirectionLeft || dir == UITextLayoutDirectionRight;
+    if (granularity == UITextGranularityLine && (dir == UITextLayoutDirectionUp || dir == UITextLayoutDirectionDown))
+      direction = dir == UITextLayoutDirectionUp ? UITextStorageDirectionBackward : UITextStorageDirectionForward;
+    if (!label || (granularity != UITextGranularityLine && !horizontal))
+      return;
+    document = textInputDocument(label);
+    STULabelTextInputPosition *const p = validTextPosition(position, document.string);
+    if (!p)
+      return;
+    line = lineForPosition(document, p);
+    index = p.index;
+    if (!line || !horizontal)
+      return;
+    const bool right = dir == UITextLayoutDirectionRight;
+    const bool paragraphRTL = line->paragraphBaseWritingDirection == STUWritingDirectionRightToLeft;
+    const bool towardEnd = right != paragraphRTL;
+    const auto storage = towardEnd ? UITextStorageDirectionForward : UITextStorageDirectionBackward;
+    direction = storage;
+    if (granularity == UITextGranularityLine || line->width <= 0)
+      return;
+
+    using namespace stu_label;
+    if (!line->_tokenCTLine && line->_ctLine) {
+      // A single monotonic run following the paragraph reads in storage order.
+      // UIKit can tokenize it without constructing a caret for each grapheme.
+      const auto runs = glyphRuns(line->_ctLine);
+      if (runs.count() == 1 && isMonotonicInParagraphDirection(GlyphRunRef{runs[0]}.status(), paragraphRTL))
+        return;
+    }
+    const auto &carets = lineCarets(document, line);
+    if (!carets.needsVisualTokenizerLookup)
+      return;
+    const auto side = right ? TextInputCaret::rightSide : TextInputCaret::leftSide;
+    const size_t i = carets.visualIndex(index, p.affinity);
+    const auto &caret = carets.caretBorderingGlyph(i, side);
+    const bool glyphTowardEnd = towardEnd != bool(caret.runsOpposingParagraph & side);
+    const auto glyphDirection = glyphTowardEnd ? UITextStorageDirectionForward : UITextStorageDirectionBackward;
+    direction = glyphDirection;
+    if (&caret != &carets.visual[i]) {
+      origin = textPosition(caret.index, glyphDirection);
+    } else if (caret.runsOpposingParagraph && caret.x == (right ? carets.visual.back().x : carets.visual.front().x)) {
+      // Looking out of the line from an embedded run can otherwise re-enter
+      // the same word. Continue in storage from the paragraph-side boundary.
+      const NSUInteger edge = towardEnd ? line->rangeInTruncatedString.end : line->rangeInTruncatedString.start;
+      if (index != edge)
+        origin = textPosition(edge, storage);
+    }
+  }
+
+  bool forward() const { return direction == UITextStorageDirectionForward; }
+
+  const STUTextFrameLine *enclosingLine() const {
+    if (!line)
+      return nullptr;
+    const STUTextFrameLine *unit = line;
+    // At a shared offset, UIKit asks which unit is on the specified side of the boundary.
+    if (forward() && !line->isLastLine && index == (NSUInteger)(line + 1)->rangeInTruncatedString.start)
+      ++unit;
+    else if (!forward() && line->lineIndex > 0 && index == (NSUInteger)line->rangeInTruncatedString.start)
+      --unit;
+    const NSUInteger start = unit->rangeInTruncatedString.start;
+    const NSUInteger end = lineEndExcludingTerminator(unit, document.string);
+    return (forward() ? start <= index && index < end : start < index && index <= end) ? unit : nullptr;
+  }
+};
+
+@interface STULabelTextInputTokenizer : UITextInputStringTokenizer
+- (instancetype)initWithLabel:(STULabel *)label;
+@end
+
+@implementation STULabelTextInputTokenizer {
+  __weak STULabel *_label;
+}
+- (instancetype)initWithLabel:(STULabel *)label
+{
+  if ((self = [super initWithTextInput:label]))
+    _label = label;
+  return self;
+}
+- (nullable UITextRange *)rangeEnclosingPosition:(UITextPosition *)position
+                                 withGranularity:(UITextGranularity)granularity
+                                     inDirection:(UITextDirection)direction
+{
+  const TextInputTokenizerQuery q{_label, position, granularity, direction};
+  if (granularity != UITextGranularityLine)
+    return [super rangeEnclosingPosition:q.origin withGranularity:granularity inDirection:q.direction];
+  const auto *line = q.enclosingLine();
+  return line ? [[STULabelTextInputRange alloc] initWithStart:lineTokenBoundary(line, q.document.string, false)
+                                                         end:lineTokenBoundary(line, q.document.string, true)] : nil;
+}
+- (BOOL)isPosition:(UITextPosition *)position withinTextUnit:(UITextGranularity)granularity
+       inDirection:(UITextDirection)direction
+{
+  const TextInputTokenizerQuery q{_label, position, granularity, direction};
+  return granularity == UITextGranularityLine ? q.enclosingLine() != nullptr
+         : [super isPosition:q.origin withinTextUnit:granularity inDirection:q.direction];
+}
+- (BOOL)isPosition:(UITextPosition *)position atBoundary:(UITextGranularity)granularity
+       inDirection:(UITextDirection)direction
+{
+  const TextInputTokenizerQuery q{_label, position, granularity, direction};
+  if (granularity != UITextGranularityLine)
+    return [super isPosition:q.origin atBoundary:granularity inDirection:q.direction];
+  return q.line && q.index == (q.forward() ? lineEndExcludingTerminator(q.line, q.document.string)
+                                           : (NSUInteger)q.line->rangeInTruncatedString.start);
+}
+- (nullable UITextPosition *)positionFromPosition:(UITextPosition *)position toBoundary:(UITextGranularity)granularity
+                                      inDirection:(UITextDirection)direction
+{
+  const TextInputTokenizerQuery q{_label, position, granularity, direction};
+  if (granularity != UITextGranularityLine)
+    return [super positionFromPosition:q.origin toBoundary:granularity inDirection:q.direction];
+  if (!q.line)
+    return nil;
+  const auto *line = q.line;
+  NSString *const string = q.document.string;
+  const NSUInteger end = lineEndExcludingTerminator(line, string);
+  if (q.forward()) {
+    if (q.index < end)
+      return lineTokenBoundary(line, string, true);
+    if (line->isLastLine)
+      return nil;
+    ++line;
+    // At a soft wrap the next line starts at exactly this index. Advance to its
+    // far boundary so repeated traversal always progresses in storage.
+    return lineTokenBoundary(line, string, q.index == (NSUInteger)line->rangeInTruncatedString.start);
+  }
+  if (q.index > end)
+    return lineTokenBoundary(line, string, true); // In or immediately after a hard break.
+  if (q.index > (NSUInteger)line->rangeInTruncatedString.start)
+    return lineTokenBoundary(line, string, false);
+  if (line->lineIndex == 0)
+    return nil;
+  --line;
+  return lineTokenBoundary(line, string, q.index != lineEndExcludingTerminator(line, string));
+}
+@end
 
 @implementation STULabelTextInteraction {
   __weak STULabel *_label;
@@ -956,7 +1120,7 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
 {
   STULabelTextInteraction *const interaction = textInteraction(self);
   if (!interaction.stu_tokenizer) {
-    interaction.stu_tokenizer = [[UITextInputStringTokenizer alloc] initWithTextInput:self];
+    interaction.stu_tokenizer = [[STULabelTextInputTokenizer alloc] initWithLabel:self];
   }
   return interaction.stu_tokenizer;
 }

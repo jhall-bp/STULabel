@@ -279,6 +279,140 @@ struct UITextInputTests {
   }
 
   @Test
+  func `Tokenizer boundaries track the two visual sides of a soft wrap`() throws {
+    for (text, towardEnd) in [("abcdefghijklmno", UITextLayoutDirection.right), ("אבגדהוזחטיכלמנס", .left)] {
+      let label = label(with: text, size: CGSize(width: 45, height: 200))
+      let input: any UITextInput = label
+      let tokenizer = input.tokenizer
+      let forward = UITextDirection(rawValue: UITextStorageDirection.forward.rawValue)
+      let backward = UITextDirection(rawValue: UITextStorageDirection.backward.rawValue)
+      let visualEnd = UITextDirection(rawValue: towardEnd.rawValue)
+      let lines = label.textFrame.textFrame.lines
+      #expect(lines.count >= 3)
+      let expected = (text as NSString).substring(with: lines[0].rangeInTruncatedString)
+      let first = try #require(tokenizer.rangeEnclosingPosition(
+        input.beginningOfDocument, with: .line, inDirection: forward))
+      #expect(input.text(in: first) == expected)
+      let end = try #require(tokenizer.position(from: first.start, toBoundary: .line, inDirection: visualEnd))
+      #expect(end == first.end)
+      let second = try #require(tokenizer.rangeEnclosingPosition(end, with: .line, inDirection: forward))
+      #expect(input.offset(from: end, to: second.start) == 0)
+      #expect(input.caretRect(for: end).midY < input.caretRect(for: second.start).midY)
+      #expect(tokenizer.rangeEnclosingPosition(second.start, with: .line, inDirection: backward) == first)
+      #expect(tokenizer.isPosition(end, atBoundary: .line, inDirection: forward))
+      #expect(tokenizer.isPosition(second.start, atBoundary: .line, inDirection: backward))
+      #expect(tokenizer.position(from: end, toBoundary: .line, inDirection: forward) == second.end)
+      #expect(tokenizer.isPosition(first.start, withinTextUnit: .line, inDirection: forward))
+      #expect(!tokenizer.isPosition(first.start, withinTextUnit: .line, inDirection: backward))
+      #expect(tokenizer.position(from: input.endOfDocument, toBoundary: .line, inDirection: forward) == nil)
+    }
+  }
+
+  @Test
+  func `Line tokenization preserves spaces and steps across hard breaks and empty lines`() throws {
+    let label = label(with: "abc  \r\n\ndef", size: CGSize(width: 160, height: 160))
+    let input: any UITextInput = label
+    let tokenizer = input.tokenizer
+    let forward = UITextDirection(rawValue: UITextStorageDirection.forward.rawValue)
+    let backward = UITextDirection(rawValue: UITextStorageDirection.backward.rawValue)
+    let first = try #require(tokenizer.rangeEnclosingPosition(
+      input.beginningOfDocument, with: .line, inDirection: forward))
+    #expect(input.text(in: first) == "abc  ")
+    #expect(!tokenizer.isPosition(first.end, withinTextUnit: .line, inDirection: forward))
+    let crlfInterior = try #require(input.position(from: first.end, offset: 1))
+    #expect(tokenizer.rangeEnclosingPosition(crlfInterior, with: .line, inDirection: backward) == nil)
+    #expect(tokenizer.position(from: crlfInterior, toBoundary: .line, inDirection: backward) == first.end)
+    let empty = try #require(tokenizer.position(from: first.end, toBoundary: .line, inDirection: forward))
+    #expect(input.offset(from: first.end, to: empty) == 2)
+    let moved = try #require(input.position(from: first.end, in: .right, offset: 1))
+    #expect(input.offset(from: first.end, to: moved) == 2)
+    #expect(input.caretRect(for: moved) == input.caretRect(for: empty))
+    #expect(tokenizer.isPosition(empty, atBoundary: .line, inDirection: forward))
+    #expect(tokenizer.isPosition(empty, atBoundary: .line, inDirection: backward))
+    input.selectedTextRange = try #require(input.textRange(from: empty, to: empty))
+    label.selectionAffinity = .backward
+    let afterBreak = try #require(input.selectedTextRange).end
+    #expect(input.caretRect(for: afterBreak) == input.caretRect(for: empty))
+    #expect(tokenizer.isPosition(afterBreak, atBoundary: .line, inDirection: backward))
+    let next = try #require(tokenizer.position(from: empty, toBoundary: .line, inDirection: forward))
+    #expect(input.position(from: next, in: .left, offset: 1) == empty)
+    let last = try #require(tokenizer.rangeEnclosingPosition(next, with: .line, inDirection: forward))
+    #expect(input.text(in: last) == "def")
+    #expect(tokenizer.position(from: next, toBoundary: .line, inDirection: backward) == empty)
+  }
+
+  @Test
+  func `Word tokenizer maps horizontal directions inside an embedded RTL run`() throws {
+    let label = label(with: "abc אבג xyz", size: CGSize(width: 180, height: 50))
+    let input: any UITextInput = label
+    let inside = try #require(input.position(from: input.beginningOfDocument, offset: 5))
+    for (visual, storage) in [(UITextLayoutDirection.left, UITextStorageDirection.forward), (.right, .backward)] {
+      let expected = try #require(input.tokenizer.position(
+        from: inside, toBoundary: .word, inDirection: UITextDirection(rawValue: storage.rawValue)))
+      let actual = try #require(input.tokenizer.position(
+        from: inside, toBoundary: .word, inDirection: UITextDirection(rawValue: visual.rawValue)))
+      #expect(input.compare(actual, to: expected) == .orderedSame)
+      #expect(input.offset(from: inside, to: actual) == (visual == .left ? 2 : -1))
+    }
+  }
+
+  @Test
+  func `Word tokenizer enters the visually adjacent run at a shared bidi edge`() throws {
+    let label = label(with: "abc אבג xyz", size: CGSize(width: 180, height: 50))
+    let input: any UITextInput = label
+    let tokenizer = input.tokenizer
+    let beforeSpace = try #require(input.position(from: input.beginningOfDocument, offset: 3))
+    let afterSpace = try #require(input.position(from: beforeSpace, in: .right, offset: 1))
+    let hebrewEnd = try #require(input.position(from: afterSpace, in: .right, offset: 1))
+    #expect(input.offset(from: input.beginningOfDocument, to: afterSpace) == 4)
+    #expect(input.offset(from: input.beginningOfDocument, to: hebrewEnd) == 7)
+    #expect(input.caretRect(for: afterSpace) == input.caretRect(for: hebrewEnd))
+
+    let right = UITextDirection(rawValue: UITextLayoutDirection.right.rawValue)
+    let backward = UITextDirection(rawValue: UITextStorageDirection.backward.rawValue)
+    let word = try #require(tokenizer.rangeEnclosingPosition(afterSpace, with: .word, inDirection: right))
+    #expect(input.text(in: word) == "אבג")
+    #expect(tokenizer.isPosition(afterSpace, withinTextUnit: .word, inDirection: right))
+    #expect(tokenizer.isPosition(afterSpace, atBoundary: .word, inDirection: right)
+      == tokenizer.isPosition(hebrewEnd, atBoundary: .word, inDirection: backward))
+    let farEdge = try #require(tokenizer.position(from: afterSpace, toBoundary: .word, inDirection: right))
+    let expected = try #require(tokenizer.position(from: hebrewEnd, toBoundary: .word, inDirection: backward))
+    #expect(input.compare(farEdge, to: expected) == .orderedSame)
+  }
+
+  @Test
+  func `Word tokenization respects a zero-width separator across text styles`() throws {
+    let text = NSMutableAttributedString(string: "ab\u{200B}cd", attributes: [.font: UIFont.systemFont(ofSize: 18)])
+    let forward = UITextDirection(rawValue: UITextStorageDirection.forward.rawValue)
+    let right = UITextDirection(rawValue: UITextLayoutDirection.right.rawValue)
+    for styled in [false, true] {
+      if styled {
+        text.addAttribute(.font, value: UIFont.boldSystemFont(ofSize: 18), range: NSRange(3..<5))
+      }
+      let label = label(with: text, size: CGSize(width: 180, height: 50))
+      let beforeSeparator = try #require(label.position(from: label.beginningOfDocument, offset: 2))
+      let expected = UITextInputStringTokenizer(textInput: label).rangeEnclosingPosition(
+        beforeSeparator, with: .word, inDirection: forward)
+      #expect(label.tokenizer.rangeEnclosingPosition(beforeSeparator, with: .word, inDirection: right) == expected)
+    }
+  }
+
+  @Test
+  func `Word tokenization stops at the visual edge of a final embedded run`() throws {
+    for (text, word, outward) in [("abc אבג", "אבג", UITextLayoutDirection.right), ("אבג abc", "abc", .left)] {
+      let input: any UITextInput = label(with: text, size: CGSize(width: 180, height: 50))
+      let edge = try #require(input.position(from: input.beginningOfDocument, offset: 4))
+      let tokenizer = input.tokenizer
+      let outside = UITextDirection(rawValue: outward.rawValue)
+      let inside = UITextDirection(rawValue: (outward == .right ? UITextLayoutDirection.left : .right).rawValue)
+      let selected = try #require(tokenizer.rangeEnclosingPosition(edge, with: .word, inDirection: inside))
+      #expect(input.text(in: selected) == word)
+      #expect(tokenizer.rangeEnclosingPosition(edge, with: .word, inDirection: outside) == nil)
+      #expect(!tokenizer.isPosition(edge, withinTextUnit: .word, inDirection: outside))
+    }
+  }
+
+  @Test
   func `Right-to-left selection rect uses right-to-left writing direction`() throws {
     let label = label(with: "שלום עולם", size: CGSize(width: 200, height: 50))
     label.semanticContentAttribute = .forceRightToLeft
@@ -922,6 +1056,10 @@ struct UITextInputTests {
     #expect(visibleString != label.text)
     let documentRange = try #require(documentRange(for: input))
     #expect(input.text(in: documentRange) == visibleString)
+    let forward = UITextDirection(rawValue: UITextStorageDirection.forward.rawValue)
+    let lineRange = try #require(input.tokenizer.rangeEnclosingPosition(
+      input.beginningOfDocument, with: .line, inDirection: forward))
+    #expect(input.text(in: lineRange) == visibleString)
 
     label.selectAll(nil)
     #expect(
