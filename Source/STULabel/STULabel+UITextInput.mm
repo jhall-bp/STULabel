@@ -3,6 +3,7 @@
 #import "STULabel+UITextInput-Internal.h"
 
 #import "STULabelLayer.h"
+#import "STUTextAttachment.h"
 #import "STUTextFrame.h"
 #import "STUTextFrame-Unsafe.h"
 #import "STUTextFrame-Internal.hpp"
@@ -1331,7 +1332,16 @@ struct TextInputTokenizerQuery {
 - (void)copy:(id __unused)sender
 {
   UITextRange *const range = self.selectedTextRange;
-  NSString *const string = range ? [self textInRange:range] : nil;
+  if (!range || range.empty)
+    return;
+  STUTextFrame *const frame = textInteraction(self).stu_document.textFrame;
+  NSString *string;
+  if (frame && (__STUTextFrameGetData(frame)->flags & STUTextFrameHasTextAttachment)) {
+    NSAttributedString *const selection = [self attributedTextInRange:range];
+    string = [selection stu_attributedStringByReplacingSTUAttachmentsWithStringRepresentations].string;
+  } else {
+    string = [self textInRange:range];
+  }
   if (string.length != 0)
     UIPasteboard.generalPasteboard.string = string;
 }

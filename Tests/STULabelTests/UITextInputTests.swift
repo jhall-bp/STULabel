@@ -1075,6 +1075,43 @@ struct UITextInputTests {
   }
 
   @Test
+  func `Copy expands selected attachments without changing the text input range`() throws {
+    let attachment = STUTextAttachment(
+      width: 10, ascent: 8, descent: 2, leading: 0,
+      imageBounds: .zero, colorInfo: [], stringRepresentation: "USD")
+    let text = NSMutableAttributedString(string: "Pay ")
+    text.append(NSAttributedString(stu_attachment: attachment))
+    text.append(NSAttributedString(string: " 25"))
+    let decorative = STUTextAttachment(
+      width: 10, ascent: 8, descent: 2, leading: 0,
+      imageBounds: .zero, colorInfo: [], stringRepresentation: nil)
+    text.append(NSAttributedString(stu_attachment: decorative))
+    text.append(NSAttributedString(string: " today"))
+    let label = label(with: text, size: CGSize(width: 240, height: 50))
+    let input: any UITextInput = label
+    let start = try #require(input.position(from: input.beginningOfDocument, offset: 4))
+    let end = try #require(input.position(from: start, offset: 4))
+    let range = try #require(input.textRange(from: start, to: end))
+    input.selectedTextRange = range
+    let attributedText = try #require(input.attributedText)
+    let selected = attributedText(range)
+    #expect(selected.stu_attributedStringByReplacingSTUAttachmentsWithStringRepresentations().string == "USD 25")
+    #expect(input.text(in: range) == "\u{FFFC} 25")
+
+    // The simulator test runner cannot read the general pasteboard. A selection
+    // containing only a decorative attachment has no plain text to write.
+    let pasteboard = UIPasteboard.general
+    pasteboard.items = []
+    label.copy(nil)
+    #expect(pasteboard.hasStrings)
+    let changeCount = pasteboard.changeCount
+    let afterDecoration = try #require(input.position(from: end, offset: 1))
+    input.selectedTextRange = try #require(input.textRange(from: end, to: afterDecoration))
+    label.copy(nil)
+    #expect(pasteboard.changeCount == changeCount)
+  }
+
+  @Test
   func `Truncation token link cannot be selected`() throws {
     let font = UIFont.systemFont(ofSize: 18)
     let token = NSMutableAttributedString(
