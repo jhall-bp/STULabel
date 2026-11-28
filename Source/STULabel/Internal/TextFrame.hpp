@@ -729,6 +729,7 @@ struct TextFrameLine : STUTextFrameLine {
       struct Hyphen {
         Int8 runIndex{-1};
         Int8 glyphIndex{-1};
+        STUWritingDirection writingDirection{};
         Float64 xOffset{};
       } hyphen;
     } token{};
@@ -800,6 +801,7 @@ struct TextFrameLine : STUTextFrameLine {
 
     _hyphenRunIndex = p.token.hyphen.runIndex;
     _hyphenGlyphIndex = p.token.hyphen.glyphIndex;
+    _insertedHyphenWritingDirection = p.token.hyphen.writingDirection;
 
     hasInsertedHyphen = p.token.hyphen.runIndex >= 0;
     hasTruncationToken = !hasInsertedHyphen && p.token.tokenCTLine;
@@ -890,6 +892,11 @@ struct StyledGlyphSpan {
   NSAttributedString* attributedString;
   const TextFrameLine* line;
   const TextFrameParagraph* paragraph;
+
+  STUWritingDirection writingDirection() const {
+    return part == TextLinePart::insertedHyphen ? line->_insertedHyphenWritingDirection
+                                                 : glyphSpan.run().writingDirection();
+  }
 
   Range<Int32> rangeInOriginalString() const {
     switch (part) {

@@ -13,6 +13,10 @@ STU_ASSUME_NONNULL_AND_STRONG_BEGIN
 STU_EXPORT
 @interface STULabel (UITextInput) <UITextInput>
 
+/// The affinity of the selection's end position. At a soft wrap it determines
+/// which line contains the caret. With no selection, the affinity is forward.
+@property (nonatomic) UITextStorageDirection selectionAffinity;
+
 /// The lazily created non-editable text interaction used by the label.
 @property (nonatomic, readonly) UITextInteraction *textInteraction API_UNAVAILABLE(tvos);
 

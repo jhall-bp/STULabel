@@ -20,7 +20,6 @@ STULabelTextInputRange *__nonnull STULabelTextInputRangeForLink(STUTextLink *__n
 @property (nonatomic, strong, nullable) UITextInputStringTokenizer *stu_tokenizer;
 @property (nonatomic, strong, nullable) STULabelTextInputDocument *stu_document;
 @property (nonatomic) bool stu_isPublishingDocument;
-@property (nonatomic) UITextStorageDirection stu_selectionAffinity;
 
 - (instancetype)initWithLabel:(STULabel *)label;
 - (void)stu_invalidate;

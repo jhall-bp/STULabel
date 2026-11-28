@@ -3,11 +3,14 @@
 #import "STULabel+UITextInput-Internal.h"
 
 #import "STULabelLayer.h"
+#import "STUTextAttachment.h"
 #import "STUTextFrame.h"
 #import "STUTextFrame-Unsafe.h"
 #import "STUTextFrame-Internal.hpp"
 #import "Internal/TextInputCarets.hpp"
 #import "Internal/TextLineSpansPath.hpp"
+
+using stu_label::lineEndExcludingTerminator;
 
 @interface STULabelTextInputPosition : UITextPosition <NSCopying> {
 @private
@@ -66,8 +69,10 @@
 - (instancetype)initWithStart:(STULabelTextInputPosition *)start end:(STULabelTextInputPosition *)end
 {
   if ((self = [super init])) {
-    _startPosition = [start copy];
     _endPosition = [end copy];
+    // A collapsed range has one visual caret even when its endpoints arrive
+    // with different affinities at a soft wrap or a bidirectional boundary.
+    _startPosition = start.index == end.index ? _endPosition : [start copy];
   }
   return self;
 }
@@ -81,7 +86,7 @@
 }
 - (BOOL)isEmpty
 {
-  return _startPosition.index == _endPosition.index;
+  return _startPosition == _endPosition;
 }
 - (id)copyWithZone:(NSZone *__unused)zone
 {
@@ -337,6 +342,16 @@ static STU_INLINE STULabelTextInputDocument *textInputDocument(STULabel *self)
   return interaction.stu_document;
 }
 
+static STULabelTextInputRange *selectedTextRange(STULabel *self)
+{
+  STULabelTextInteraction *const interaction = textInteraction(self);
+  // Asking about a selection on an inactive label doesn't require a text frame.
+  if (!interaction.stu_document)
+    return nil;
+  updateVisibleDocument(self, interaction);
+  return interaction.stu_document.selectedTextRange;
+}
+
 static NSRange truncationTokenLinkRange(STULabelTextInputDocument *document)
 {
   STUTextFrame *const textFrame = document.textFrame;
@@ -367,43 +382,6 @@ static NSRange selectionRangeExcludingTruncationTokenLink(STULabelTextInputDocum
   return NSMakeRange(NSNotFound, 0);
 }
 
-static STUTextRectArray *rectsForRange(STULabelTextInputDocument *document, NSRange range)
-{
-  if (range.length == 0)
-    return STUTextRectArray.emptyArray;
-  STUTextFrame *const textFrame = document.textFrame;
-  return [textFrame rectsForRange:[textFrame rangeForRangeInTruncatedString:range]
-                      frameOrigin:document.frameOrigin
-                     displayScale:document.displayScale];
-}
-
-static NSUInteger selectionRectIndexContainingEndpoint(STULabelTextInputDocument *document,
-                                                       STUTextRectArray *selectionRects,
-                                                       NSString *string,
-                                                       NSRange selectionRange,
-                                                       bool start)
-{
-  if (selectionRange.length == 0)
-    return NSNotFound;
-  const NSUInteger characterIndex = start ? selectionRange.location : NSMaxRange(selectionRange) - 1;
-  const NSRange characterRange =
-      NSIntersectionRange(selectionRange, [string rangeOfComposedCharacterSequenceAtIndex:characterIndex]);
-  STUTextRectArray *const characterRects = rectsForRange(document, characterRange);
-  for (size_t j = 0; j < characterRects.rectCount; ++j) {
-    const size_t lineIndex = [characterRects textLineIndexForRectAtIndex:j];
-    const CGRect characterRect = [characterRects rectAtIndex:j];
-    const CGPoint midpoint = CGPointMake(CGRectGetMidX(characterRect), CGRectGetMidY(characterRect));
-    for (size_t i = 0; i < selectionRects.rectCount; ++i) {
-      if ([selectionRects textLineIndexForRectAtIndex:i] != lineIndex)
-        continue;
-      const CGRect rect = CGRectInset([selectionRects rectAtIndex:i], -1, -1);
-      if (CGRectContainsPoint(rect, midpoint))
-        return i;
-    }
-  }
-  return NSNotFound;
-}
-
 static STUTextFrameGraphemeClusterRange clusterAtX(STULabelTextInputDocument *document,
                                                    const STUTextFrameLine *line, CGFloat x)
 {
@@ -425,10 +403,16 @@ static const STUTextFrameLine *lineForPosition(STULabelTextInputDocument *docume
   const STUTextFrameData *const data = __STUTextFrameGetData(textFrame);
   if (data->lineCount == 0)
     return nullptr;
-  // A backward-affinity position at a soft wrap belongs to the preceding visual line.
-  const NSUInteger index = position.index - (position.affinity == UITextStorageDirectionBackward && position.index > 0);
+  const NSUInteger index = position.index;
   const STUTextFrameRange range = [textFrame rangeForRangeInTruncatedString:NSMakeRange(index, 0)];
-  return STUTextFrameDataGetLines(data) + MIN((int32_t)range.start.lineIndex, data->lineCount - 1);
+  const auto *line = STUTextFrameDataGetLines(data) + MIN((int32_t)range.start.lineIndex, data->lineCount - 1);
+  // A soft wrap shares an offset across lines. After a hard break both
+  // affinities belong to the new line.
+  if (position.affinity == UITextStorageDirectionBackward && line->lineIndex > 0
+      && index == (NSUInteger)line->rangeInTruncatedString.start
+      && index == lineEndExcludingTerminator(line - 1, document.string))
+    --line;
+  return line;
 }
 
 static const stu_label::TextInputLineCarets &lineCarets(STULabelTextInputDocument *document,
@@ -440,17 +424,15 @@ static const stu_label::TextInputLineCarets &lineCarets(STULabelTextInputDocumen
   return document->_carets->forLine(frameLine, document.string);
 }
 
-static CGRect lineBounds(STULabelTextInputDocument *document, const STUTextFrameLine *line)
+static CGRect lineBounds(const stu_label::TextFrameLine &line, CGPoint origin,
+                         const stu_label::TextFrameScaleAndDisplayScale &scales)
 {
   using namespace stu_label;
-  const TextFrame &frame = textFrameRef(document.textFrame);
-  const TextFrameScaleAndDisplayScale scales{frame, document.displayScale};
   TextLineVerticalPosition vertical = textLineVerticalPosition(
-      frame.lines()[line->lineIndex], scales.displayScale, VerticalEdgeInsets{},
-      VerticalOffsets{.textFrameOriginY = document.frameOrigin.y / scales.textFrameScale});
+      line, scales.displayScale, VerticalEdgeInsets{}, VerticalOffsets{.textFrameOriginY = origin.y / scales.textFrameScale});
   vertical.scale(scales.textFrameScale);
-  return CGRectMake(document.frameOrigin.x + line->originX * scales.textFrameScale,
-                    vertical.y().start, line->width * scales.textFrameScale, vertical.y().end - vertical.y().start);
+  return CGRectMake(origin.x + line.originX * scales.textFrameScale,
+                    vertical.y().start, line.width * scales.textFrameScale, vertical.y().end - vertical.y().start);
 }
 
 static CGRect caretRect(STULabelTextInputDocument *document, STULabelTextInputPosition *position)
@@ -460,11 +442,84 @@ static CGRect caretRect(STULabelTextInputDocument *document, STULabelTextInputPo
     return CGRectZero;
   const auto &carets = lineCarets(document, line);
   const auto &caret = carets.visual[carets.visualIndex(position.index, position.affinity)];
-  const CGRect bounds = lineBounds(document, line);
-  const CGFloat textScale = __STUTextFrameGetData(document.textFrame)->textScaleFactor;
-  const CGFloat width = 1 / (document.displayScale > 0 ? document.displayScale : 1);
-  return CGRectMake(bounds.origin.x + caret.x * textScale - width / 2,
+  const auto &frame = stu_label::textFrameRef(document.textFrame);
+  const CGFloat displayScale = document.displayScale;
+  const stu_label::TextFrameScaleAndDisplayScale scales{frame, displayScale};
+  const CGRect bounds = lineBounds(frame.lines()[line->lineIndex], document.frameOrigin, scales);
+  const CGFloat width = 1 / (displayScale > 0 ? displayScale : 1);
+  return CGRectMake(bounds.origin.x + caret.x * scales.textFrameScale - width / 2,
                     bounds.origin.y, width, bounds.size.height);
+}
+
+// UIKit attaches the two handles to edges of directional rectangles. Merging adjacent
+// highlights across a bidi boundary would discard the visual edge of a logical endpoint.
+template <typename Body>
+static void forEachSelectionRect(STULabelTextInputDocument *document, NSRange range,
+                                 bool firstLineOnly, Body body)
+{
+  using namespace stu_label;
+  ThreadLocalArenaAllocator::InitialBuffer<2048> buffer;
+  ThreadLocalArenaAllocator allocator{Ref{buffer}};
+  const TextFrame &frame = textFrameRef(document.textFrame);
+  TextStyleOverride selection{frame, frame.range(RangeInTruncatedString{range}), none};
+  const auto selected = selection.drawnRange.rangeInTruncatedString();
+  const TextFrameScaleAndDisplayScale scales{frame, document.displayScale};
+  const CGPoint origin = document.frameOrigin;
+  NSString *const string = document.string;
+  for (const auto &line : frame.lines()[selection.drawnLineRange]) {
+    const CGRect bounds = lineBounds(line, origin, scales);
+    Range<Int32> covered{};
+    Range<Float64> horizontal{};
+    bool rtl = false;
+    const auto emit = [&] {
+      if (covered.isEmpty())
+        return;
+      const CGRect rect = CGRectMake(bounds.origin.x + horizontal.start * scales.textFrameScale, bounds.origin.y,
+                                     (horizontal.end - horizontal.start) * scales.textFrameScale, bounds.size.height);
+      body(rect, rtl ? NSWritingDirectionRightToLeft : NSWritingDirectionLeftToRight,
+           covered.contains(selected.start), covered.contains(selected.end - 1));
+    };
+    const auto append = [&](Range<Int32> characters, Range<Float64> x, bool rightToLeft) {
+      characters = characters.intersection(selected);
+      if (characters.isEmpty())
+        return;
+      if (!covered.isEmpty() && rtl == rightToLeft && x.start <= horizontal.end &&
+          (covered.overlaps(characters) || (rtl ? characters.end == covered.start : covered.end == characters.start))) {
+        covered = covered.convexHull(characters);
+        horizontal = horizontal.convexHull(x);
+      } else {
+        emit();
+        covered = characters;
+        horizontal = {x.start, max(x.start, x.end)};
+        rtl = rightToLeft;
+      }
+    };
+
+    // Undrawn whitespace, including a newline on an empty line, has a zero-width
+    // selection at the paragraph's trailing edge, just like its caret.
+    const bool lineRTL = line.paragraphBaseWritingDirection == STUWritingDirectionRightToLeft;
+    auto whitespace = line.rangeInTruncatedStringIncludingTrailingWhitespace();
+    if (line.width > 0)
+      whitespace.start = line.rangeInTruncatedString.end;
+    if (lineRTL)
+      append(whitespace, {0, 0}, true);
+    if (line.width > 0) {
+      const Int32 originalGlyphsEnd = line.rangeInTruncatedString.end - replacesSoftHyphen(line, string);
+      line.forEachStyledGlyphSpan(&selection, [&](const StyledGlyphSpan &span, const TextStyle &, Range<Float64> x) {
+        auto characters = span.rangeInTruncatedString();
+        if (span.part == TextLinePart::insertedHyphen)
+          --characters.start; // The rendered hyphen belongs to the preceding storage character.
+        else
+          characters.end = min(characters.end, originalGlyphsEnd);
+        append(characters, x, span.writingDirection() == STUWritingDirectionRightToLeft);
+      });
+    }
+    if (!lineRTL)
+      append(whitespace, {line.width, line.width}, false);
+    emit();
+    if (firstLineOnly)
+      break;
+  }
 }
 
 // Hit testing first chooses an insertion line, including lines without glyphs.
@@ -474,25 +529,26 @@ static const STUTextFrameLine *lineClosestToY(STULabelTextInputDocument *documen
   const TextFrame &frame = textFrameRef(document.textFrame);
   if (frame.lineCount == 0)
     return nullptr;
-  const CGFloat textScale = frame.textScaleFactor;
-  const CGFloat localY = (y - document.frameOrigin.y) / textScale;
-  const CGFloat epsilon = 1 / ((document.displayScale > 0 ? document.displayScale : 1) * textScale);
+  const CGPoint origin = document.frameOrigin;
+  const CGFloat displayScale = document.displayScale;
+  const TextFrameScaleAndDisplayScale scales{frame, displayScale};
+  const CGFloat localY = (y - origin.y) / scales.textFrameScale;
+  const CGFloat epsilon = 1 / ((displayScale > 0 ? displayScale : 1) * scales.textFrameScale);
   auto range = frame.verticalSearchTable().indexRange(
       Range<Float32>{static_cast<Float32>(localY - epsilon), static_cast<Float32>(localY + epsilon)});
   if (range.isEmpty()) {
     range.start = MAX(0, range.start - 1);
     range.end = MIN(frame.lineCount, range.end + 1);
   }
-  const STUTextFrameLine *const lines = STUTextFrameDataGetLines(__STUTextFrameGetData(document.textFrame));
   const STUTextFrameLine *closest = nullptr;
   CGFloat bestDistance = CGFLOAT_MAX;
   CGFloat bestCenterDistance = CGFLOAT_MAX;
-  for (auto i = range.start; i < range.end; ++i) {
-    const CGRect bounds = lineBounds(document, lines + i);
+  for (const auto &line : frame.lines()[range]) {
+    const CGRect bounds = lineBounds(line, origin, scales);
     const CGFloat distance = MAX(0, MAX(CGRectGetMinY(bounds) - y, y - CGRectGetMaxY(bounds)));
     const CGFloat centerDistance = ABS(y - CGRectGetMidY(bounds));
     if (distance < bestDistance || (distance == bestDistance && centerDistance < bestCenterDistance)) {
-      closest = lines + i;
+      closest = &line;
       bestDistance = distance;
       bestCenterDistance = centerDistance;
     }
@@ -586,13 +642,14 @@ static STULabelTextInputPosition *positionInHorizontalDirection(STULabelTextInpu
   const auto navigationBounds = [](const STUTextFrameLine *line, const stu_label::TextInputLineCarets &carets) {
     size_t first = 0;
     size_t last = carets.visual.size() - 1;
-    // Crossing the last trailing whitespace character already enters the next
-    // line. Do not add another stop at that character's coincident trailing edge.
+    // A soft wrap after whitespace has a backward caret on this line. Crossing
+    // the whitespace already enters the next line during arrow navigation.
     if (!line->isLastLine && line->trailingWhitespaceInTruncatedStringLength > 0 && first != last) {
+      const NSUInteger end = line->rangeInTruncatedString.end + line->trailingWhitespaceInTruncatedStringLength;
       if (line->paragraphBaseWritingDirection == STUWritingDirectionLeftToRight)
-        --last;
+        last -= carets.visual[last].index == end;
       else
-        ++first;
+        first += carets.visual[first].index == end;
     }
     return std::pair{first, last};
   };
@@ -683,6 +740,161 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
   return best ? textPosition(best->index, bestAffinity) : range.startPosition;
 }
 
+static STULabelTextInputPosition *lineTokenBoundary(const STUTextFrameLine *line, NSString *string, bool end)
+{
+  const NSUInteger start = line->rangeInTruncatedString.start;
+  const NSUInteger index = end ? lineEndExcludingTerminator(line, string) : start;
+  return textPosition(index, index == start ? UITextStorageDirectionForward : UITextStorageDirectionBackward);
+}
+
+struct TextInputTokenizerQuery {
+  STULabelTextInputDocument *document = nil;
+  const STUTextFrameLine *line = nullptr;
+  NSUInteger index = 0;
+  UITextPosition *origin;
+  UITextDirection direction;
+
+  TextInputTokenizerQuery(STULabel *label, UITextPosition *position, UITextGranularity granularity, UITextDirection dir)
+  : origin{position}, direction{dir}
+  {
+    const bool horizontal = dir == UITextLayoutDirectionLeft || dir == UITextLayoutDirectionRight;
+    if (granularity == UITextGranularityLine && (dir == UITextLayoutDirectionUp || dir == UITextLayoutDirectionDown))
+      direction = dir == UITextLayoutDirectionUp ? UITextStorageDirectionBackward : UITextStorageDirectionForward;
+    if (!label || (granularity != UITextGranularityLine && !horizontal))
+      return;
+    document = textInputDocument(label);
+    STULabelTextInputPosition *const p = validTextPosition(position, document.string);
+    if (!p)
+      return;
+    line = lineForPosition(document, p);
+    index = p.index;
+    if (!line || !horizontal)
+      return;
+    const bool right = dir == UITextLayoutDirectionRight;
+    const bool paragraphRTL = line->paragraphBaseWritingDirection == STUWritingDirectionRightToLeft;
+    const bool towardEnd = right != paragraphRTL;
+    const auto storage = towardEnd ? UITextStorageDirectionForward : UITextStorageDirectionBackward;
+    direction = storage;
+    if (granularity == UITextGranularityLine || line->width <= 0)
+      return;
+
+    using namespace stu_label;
+    if (!line->_tokenCTLine && line->_ctLine) {
+      // A single monotonic run following the paragraph reads in storage order.
+      // UIKit can tokenize it without constructing a caret for each grapheme.
+      const auto runs = glyphRuns(line->_ctLine);
+      if (runs.count() == 1 && isMonotonicInParagraphDirection(GlyphRunRef{runs[0]}.status(), paragraphRTL))
+        return;
+    }
+    const auto &carets = lineCarets(document, line);
+    if (!carets.needsVisualTokenizerLookup)
+      return;
+    const auto side = right ? TextInputCaret::rightSide : TextInputCaret::leftSide;
+    const size_t i = carets.visualIndex(index, p.affinity);
+    const auto &caret = carets.caretBorderingGlyph(i, side);
+    const bool glyphTowardEnd = towardEnd != bool(caret.runsOpposingParagraph & side);
+    const auto glyphDirection = glyphTowardEnd ? UITextStorageDirectionForward : UITextStorageDirectionBackward;
+    direction = glyphDirection;
+    if (&caret != &carets.visual[i]) {
+      origin = textPosition(caret.index, glyphDirection);
+    } else if (caret.runsOpposingParagraph && caret.x == (right ? carets.visual.back().x : carets.visual.front().x)) {
+      // Looking out of the line from an embedded run can otherwise re-enter
+      // the same word. Continue in storage from the paragraph-side boundary.
+      const NSUInteger edge = towardEnd ? line->rangeInTruncatedString.end : line->rangeInTruncatedString.start;
+      if (index != edge)
+        origin = textPosition(edge, storage);
+    }
+  }
+
+  bool forward() const { return direction == UITextStorageDirectionForward; }
+
+  const STUTextFrameLine *enclosingLine() const {
+    if (!line)
+      return nullptr;
+    const STUTextFrameLine *unit = line;
+    // At a shared offset, UIKit asks which unit is on the specified side of the boundary.
+    if (forward() && !line->isLastLine && index == (NSUInteger)(line + 1)->rangeInTruncatedString.start)
+      ++unit;
+    else if (!forward() && line->lineIndex > 0 && index == (NSUInteger)line->rangeInTruncatedString.start)
+      --unit;
+    const NSUInteger start = unit->rangeInTruncatedString.start;
+    const NSUInteger end = lineEndExcludingTerminator(unit, document.string);
+    return (forward() ? start <= index && index < end : start < index && index <= end) ? unit : nullptr;
+  }
+};
+
+@interface STULabelTextInputTokenizer : UITextInputStringTokenizer
+- (instancetype)initWithLabel:(STULabel *)label;
+@end
+
+@implementation STULabelTextInputTokenizer {
+  __weak STULabel *_label;
+}
+- (instancetype)initWithLabel:(STULabel *)label
+{
+  if ((self = [super initWithTextInput:label]))
+    _label = label;
+  return self;
+}
+- (nullable UITextRange *)rangeEnclosingPosition:(UITextPosition *)position
+                                 withGranularity:(UITextGranularity)granularity
+                                     inDirection:(UITextDirection)direction
+{
+  const TextInputTokenizerQuery q{_label, position, granularity, direction};
+  if (granularity != UITextGranularityLine)
+    return [super rangeEnclosingPosition:q.origin withGranularity:granularity inDirection:q.direction];
+  const auto *line = q.enclosingLine();
+  return line ? [[STULabelTextInputRange alloc] initWithStart:lineTokenBoundary(line, q.document.string, false)
+                                                         end:lineTokenBoundary(line, q.document.string, true)] : nil;
+}
+- (BOOL)isPosition:(UITextPosition *)position withinTextUnit:(UITextGranularity)granularity
+       inDirection:(UITextDirection)direction
+{
+  const TextInputTokenizerQuery q{_label, position, granularity, direction};
+  return granularity == UITextGranularityLine ? q.enclosingLine() != nullptr
+         : [super isPosition:q.origin withinTextUnit:granularity inDirection:q.direction];
+}
+- (BOOL)isPosition:(UITextPosition *)position atBoundary:(UITextGranularity)granularity
+       inDirection:(UITextDirection)direction
+{
+  const TextInputTokenizerQuery q{_label, position, granularity, direction};
+  if (granularity != UITextGranularityLine)
+    return [super isPosition:q.origin atBoundary:granularity inDirection:q.direction];
+  return q.line && q.index == (q.forward() ? lineEndExcludingTerminator(q.line, q.document.string)
+                                           : (NSUInteger)q.line->rangeInTruncatedString.start);
+}
+- (nullable UITextPosition *)positionFromPosition:(UITextPosition *)position toBoundary:(UITextGranularity)granularity
+                                      inDirection:(UITextDirection)direction
+{
+  const TextInputTokenizerQuery q{_label, position, granularity, direction};
+  if (granularity != UITextGranularityLine)
+    return [super positionFromPosition:q.origin toBoundary:granularity inDirection:q.direction];
+  if (!q.line)
+    return nil;
+  const auto *line = q.line;
+  NSString *const string = q.document.string;
+  const NSUInteger end = lineEndExcludingTerminator(line, string);
+  if (q.forward()) {
+    if (q.index < end)
+      return lineTokenBoundary(line, string, true);
+    if (line->isLastLine)
+      return nil;
+    ++line;
+    // At a soft wrap the next line starts at exactly this index. Advance to its
+    // far boundary so repeated traversal always progresses in storage.
+    return lineTokenBoundary(line, string, q.index == (NSUInteger)line->rangeInTruncatedString.start);
+  }
+  if (q.index > end)
+    return lineTokenBoundary(line, string, true); // In or immediately after a hard break.
+  if (q.index > (NSUInteger)line->rangeInTruncatedString.start)
+    return lineTokenBoundary(line, string, false);
+  if (line->lineIndex == 0)
+    return nil;
+  --line;
+  return lineTokenBoundary(line, string, q.index != lineEndExcludingTerminator(line, string));
+}
+@end
+
 @implementation STULabelTextInteraction {
   __weak STULabel *_label;
   UITextInteraction *_interaction;
@@ -697,7 +909,6 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
     _interaction = [UITextInteraction textInteractionForMode:UITextInteractionModeNonEditable];
     _interaction.delegate = self;
     _interaction.textInput = label;
-    _stu_selectionAffinity = UITextStorageDirectionForward;
   }
   return self;
 }
@@ -760,7 +971,7 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
 
 - (nullable UITextRange *)selectedTextRange
 {
-  return textInputDocument(self).selectedTextRange;
+  return selectedTextRange(self);
 }
 
 - (void)setSelectedTextRange:(nullable UITextRange *)range
@@ -910,7 +1121,7 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
 {
   STULabelTextInteraction *const interaction = textInteraction(self);
   if (!interaction.stu_tokenizer) {
-    interaction.stu_tokenizer = [[UITextInputStringTokenizer alloc] initWithTextInput:self];
+    interaction.stu_tokenizer = [[STULabelTextInputTokenizer alloc] initWithLabel:self];
   }
   return interaction.stu_tokenizer;
 }
@@ -961,8 +1172,11 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
     return CGRectZero;
   if (r.empty)
     return caretRect(document, r.startPosition);
-  STUTextRectArray *const rects = rectsForRange(document, stringRange(r));
-  return rects.rectCount ? [rects rectAtIndex:0] : CGRectZero;
+  CGRect bounds = CGRectNull;
+  forEachSelectionRect(document, stringRange(r), true, [&](CGRect rect, NSWritingDirection, bool, bool) {
+    bounds = CGRectUnion(bounds, rect);
+  });
+  return CGRectIsNull(bounds) ? CGRectZero : bounds;
 }
 
 - (CGRect)caretRectForPosition:(UITextPosition *)position
@@ -979,22 +1193,12 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
   STULabelTextInputRange *const r = validTextRange(range, string);
   if (!r || r.empty)
     return @[];
-  const NSRange selectionRange = stringRange(r);
-  STUTextRectArray *const rects = rectsForRange(document, selectionRange);
-  const NSUInteger startRectIndex = selectionRectIndexContainingEndpoint(document, rects, string, selectionRange, true);
-  const NSUInteger endRectIndex = selectionRectIndexContainingEndpoint(document, rects, string, selectionRange, false);
-  NSMutableArray<UITextSelectionRect *> *const result = [NSMutableArray arrayWithCapacity:rects.rectCount];
-  for (size_t i = 0; i < rects.rectCount; ++i) {
-    const CGRect rect = [rects rectAtIndex:i];
-    const STUTextFrameLine *const line = STUTextFrameDataGetLines(__STUTextFrameGetData(document.textFrame))
-                                       + [rects textLineIndexForRectAtIndex:i];
-    STULabelTextSelectionRect *const selectionRect = [[STULabelTextSelectionRect alloc]
-            initWithRect:rect
-        writingDirection:(NSWritingDirection)clusterAtX(document, line, CGRectGetMidX(rect)).writingDirection
-           containsStart:i == (startRectIndex == NSNotFound ? 0 : startRectIndex)
-             containsEnd:i == (endRectIndex == NSNotFound ? rects.rectCount - 1 : endRectIndex)];
-    [result addObject:selectionRect];
-  }
+  NSMutableArray<UITextSelectionRect *> *const result = [NSMutableArray array];
+  forEachSelectionRect(document, stringRange(r), false, [&](CGRect rect, NSWritingDirection direction,
+                                                             bool containsStart, bool containsEnd) {
+    [result addObject:[[STULabelTextSelectionRect alloc] initWithRect:rect writingDirection:direction
+                                                       containsStart:containsStart containsEnd:containsEnd]];
+  });
   return result;
 }
 
@@ -1113,17 +1317,31 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
 }
 - (UITextStorageDirection)selectionAffinity
 {
-  return textInteraction(self).stu_selectionAffinity;
+  STULabelTextInputRange *const range = selectedTextRange(self);
+  return range ? range.endPosition.affinity : UITextStorageDirectionForward;
 }
 - (void)setSelectionAffinity:(UITextStorageDirection)selectionAffinity
 {
-  textInteraction(self).stu_selectionAffinity = selectionAffinity;
+  STULabelTextInputRange *const range = selectedTextRange(self);
+  if (!range || range.endPosition.affinity == selectionAffinity)
+    return;
+  STULabelTextInputPosition *const end = textPosition(range.endPosition.index, selectionAffinity);
+  self.selectedTextRange = [[STULabelTextInputRange alloc] initWithStart:range.startPosition end:end];
 }
 
 - (void)copy:(id __unused)sender
 {
   UITextRange *const range = self.selectedTextRange;
-  NSString *const string = range ? [self textInRange:range] : nil;
+  if (!range || range.empty)
+    return;
+  STUTextFrame *const frame = textInteraction(self).stu_document.textFrame;
+  NSString *string;
+  if (frame && (__STUTextFrameGetData(frame)->flags & STUTextFrameHasTextAttachment)) {
+    NSAttributedString *const selection = [self attributedTextInRange:range];
+    string = [selection stu_attributedStringByReplacingSTUAttachmentsWithStringRepresentations].string;
+  } else {
+    string = [self textInRange:range];
+  }
   if (string.length != 0)
     UIPasteboard.generalPasteboard.string = string;
 }

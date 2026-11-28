@@ -113,6 +113,9 @@ typedef struct NS_REFINED_FOR_SWIFT STUTextFrameLine
 
   bool isTruncatedAsRightToLeftLine : 1;
 
+  /// Direction of the source run to which the layouter attached the inserted hyphen.
+  STUWritingDirection _insertedHyphenWritingDirection : 1;
+
   /// The unscaled typographic width of the line, not including any trailing whitespace or
   /// paragraph indent.
   float width;
