@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+# This workflow only reads the repository and uploads test logs.
+permissions:
+  contents: read
+
+# A newer commit to the same branch or pull request makes an older CI run obsolete.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: Build and test
+    # Use the same Xcode version as local simulator verification.
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Require Xcode 27.2
+        run: |
+          xcode_version="$(xcodebuild -version)"
+          echo "$xcode_version"
+          grep -q '^Xcode 27\.2$' <<< "$xcode_version"
+
+      - name: Install just
+        run: brew install just
+
+      - name: Validate Swift package graph
+        run: just package-graph
+
+      - name: Build package and consumers
+        run: just build
+
+      - name: Run simulator regression suite
+        run: just test
+
+      - name: Upload Xcode test logs
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: xcode-test-logs
+          path: build/package/Logs/Test
+          if-no-files-found: warn
+          retention-days: 7
