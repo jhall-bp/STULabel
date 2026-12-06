@@ -1,0 +1,225 @@
+// Copyright 2018 Stephan Tolksdorf
+
+import STULabel
+import SnapshotTesting
+import Testing
+import UIKit
+
+@MainActor
+struct TruncationTests {
+  let displayScale: CGFloat = 2
+
+  let font = UIFont(name: "HelveticaNeue", size: 18)!
+
+  func textFrame(
+    _ attributedString: NSAttributedString, width: CGFloat = 1000,
+    maxLineCount: Int = 0,
+    lastLineTruncationMode: STULastLineTruncationMode = .end,
+    truncationToken: NSAttributedString? = nil
+  )
+    -> STUTextFrame
+  {
+    let options = STUTextFrameOptions { builder in
+      builder.textLayoutMode = .textKit
+      builder.defaultTextAlignment = .start
+      builder.lastLineTruncationMode = lastLineTruncationMode
+      builder.maximumNumberOfLines = maxLineCount
+      builder.truncationToken = truncationToken
+    }
+    let frame = STUTextFrame(
+      STUShapedString(
+        attributedString,
+        defaultBaseWritingDirection: .leftToRight),
+      size: CGSize(width: width, height: 10000),
+      displayScale: displayScale,
+      options: options)
+    return frame
+  }
+
+  func textFrame(
+    _ string: String, font: UIFont? = nil, width: CGFloat = 1000, maxLineCount: Int = 0,
+    lastLineTruncationMode: STULastLineTruncationMode = .end,
+    truncationToken: NSAttributedString? = nil
+  )
+    -> STUTextFrame
+  {
+    let attributes: StringAttributes = [.font: font ?? self.font]
+    return textFrame(
+      NSAttributedString(string: string, attributes: attributes), width: width,
+      maxLineCount: maxLineCount,
+      lastLineTruncationMode: lastLineTruncationMode,
+      truncationToken: truncationToken)
+  }
+
+  func typographicWidth(_ attributedString: NSAttributedString, width: CGFloat = 1000) -> CGFloat {
+    return textFrame(attributedString, width: width).layoutBounds.size.width
+  }
+
+  func typographicWidth(_ string: String, font: UIFont? = nil, width: CGFloat = 1000) -> CGFloat {
+    return textFrame(string, font: font, width: width).layoutBounds.size.width
+  }
+
+  @Test
+  func matchingLinkSplitByMiddleTruncation() throws {
+    let text = NSAttributedString(
+      string: "abcdefghijklmnopqrstuvwxyz", attributes: [.font: font, .link: "source"])
+    let token = NSAttributedString(string: "…", attributes: [.font: font, .link: "token"])
+    let frame = textFrame(
+      text, width: 100, maxLineCount: 1, lastLineTruncationMode: .middle, truncationToken: token)
+    let links = frame.rectsForAllLinksInTruncatedString(frameOrigin: .zero)
+    try #require(links.count == 3)
+    let prefix = links[0]
+    let suffix = links[2]
+    #expect(
+      links.link(
+        matchingAttributeValue: "source", rangeInOriginalString: NSRange(0..<1),
+        rangeInTruncatedString: suffix.rangeInTruncatedString) === suffix)
+    #expect(
+      links.link(
+        matchingAttributeValue: "source", rangeInOriginalString: NSRange(25..<26),
+        rangeInTruncatedString: prefix.rangeInTruncatedString) === prefix)
+    #expect(
+      links.link(
+        matchingAttributeValue: "source", rangeInOriginalString: NSRange(25..<26),
+        rangeInTruncatedString: links[1].rangeInTruncatedString) === prefix)
+  }
+
+  func image(_ textFrame: STUTextFrame) -> UIImage {
+    let bounds = ceilToScale(textFrame.layoutBounds, displayScale).insetBy(-1)
+    return createImage(
+      bounds.size, scale: displayScale, backgroundColor: .white, .grayscale,
+      { context in
+        textFrame.draw(
+          at: -bounds.origin, in: context, contextBaseCTM_d: 1,
+          pixelAlignBaselines: true)
+      })
+  }
+
+  @Test
+  func archivedTruncationScopePreservesCustomToken() throws {
+    let token = NSAttributedString(string: "[more]", attributes: [.font: font])
+    let scope = STUTruncationScope(
+      maximumNumberOfLines: 1, lastLineTruncationMode: .end, truncationToken: token)
+    let archive = try NSKeyedArchiver.archivedData(
+      withRootObject: scope, requiringSecureCoding: true)
+    let unarchived = try NSKeyedUnarchiver.unarchivedObject(
+      ofClass: STUTruncationScope.self, from: archive)
+    let decoded = try #require(unarchived)
+    let text = NSAttributedString(
+      string: "A paragraph that requires several lines of text",
+      attributes: [.font: font, .stuTruncationScope: decoded])
+    let frame = textFrame(text, width: 140)
+
+    #expect(frame.lines.count == 1)
+    #expect(frame.truncatedAttributedString.string.hasSuffix("[more]"))
+  }
+
+  @Test(arguments: [STULastLineTruncationMode.start, .middle, .end])
+  nonisolated func `Long regional indicator runs truncate at flag boundaries`(
+    mode: STULastLineTruncationMode
+  ) throws {
+    let options = STUTextFrameOptions {
+      $0.textLayoutMode = .textKit
+      $0.defaultTextAlignment = .start
+      $0.lastLineTruncationMode = mode
+      $0.maximumNumberOfLines = 1
+    }
+    let frame = STUTextFrame(
+      STUShapedString(
+        NSAttributedString(
+          string: String(repeating: "🇦🇺", count: 1200),
+          attributes: [.font: UIFont.systemFont(ofSize: 20)]),
+        defaultBaseWritingDirection: .leftToRight),
+      size: CGSize(width: 12000, height: 10000), displayScale: 2, options: options)
+    try #require(frame.lines.count == 1)
+    let excisedRange = try #require(frame.lines[0].excisedRangeInOriginalString)
+    #expect(excisedRange.length > 0)
+    #expect(excisedRange.length < 4800)
+    #expect(excisedRange.location % 4 == 0)
+    #expect(NSMaxRange(excisedRange) % 4 == 0)
+  }
+
+  @Test
+  func `Left-to-right line-end truncation`() {
+    let width = typographicWidth("Test") + typographicWidth("…")
+    let f = textFrame("Testing", width: width + 0.001, maxLineCount: 1)
+
+    #expect(
+      f.truncatedAttributedString.isEqual(
+        NSAttributedString(string: "Test…", attributes: [.font: font])))
+    #expect(f.rangeInOriginalString == NSRange(0..<7))
+    #expect(f.rangeOfLastTruncationToken == f.range(forRangeInTruncatedString: NSRange(4..<5)))
+    let prefix = f.range(forRangeInTruncatedString: NSRange(0..<4))
+    #expect(f.range(forRangeInOriginalString: NSRange(0..<4)) == prefix)
+    #expect(f.rangeInOriginalString(for: prefix) == NSRange(0..<4))
+    let tokenStart = prefix.upperBound
+    #expect(f.rangeInOriginalString(for: tokenStart..<tokenStart) == NSRange(4..<4))
+    #expect(f.range(forRangeInOriginalString: NSRange(4..<5)) == f.rangeOfLastTruncationToken)
+    let paras = f.paragraphs
+    #expect(paras[0].rangeInOriginalString == NSRange(0..<7))
+    #expect(paras[0].excisedRangeInOriginalString == NSRange(4..<7))
+    #expect(paras[0].rangeInTruncatedString == NSRange(0..<5))
+    let lines = f.lines
+    #expect(lines.count == 1)
+    #expect(lines[0].rangeInOriginalString == NSRange(0..<7))
+    #expect(lines[0].excisedRangeInOriginalString == NSRange(4..<7))
+    #expect(lines[0].rangeInTruncatedString == NSRange(0..<5))
+  }
+
+  @Test
+  func `Single-character token font selection`() {
+    let font = UIFont(name: "HoeflerText-Regular", size: 17)!
+    let width =
+      typographicWidth("XX", font: font)
+      + typographicWidth("…", font: UIFont(name: "PingFangSC-Regular", size: font.pointSize)!)
+    do {
+      let f = textFrame(
+        "X测测X", font: font, width: width + 1, maxLineCount: 1,
+        lastLineTruncationMode: .middle)
+      assertSnapshot(of: image(f), as: .image, named: "PingFang")
+    }
+    do {
+      let f = textFrame(
+        "X测测X", font: font, width: width + 1, maxLineCount: 1,
+        lastLineTruncationMode: .middle,
+        truncationToken: NSAttributedString(string: "…", attributes: [.font: font]))
+      assertSnapshot(of: image(f), as: .image, named: "Hoefler")
+    }
+
+    do {
+      let f = textFrame(
+        "X测X测X", font: font, width: width + 1, maxLineCount: 1,
+        lastLineTruncationMode: .middle)
+      assertSnapshot(of: image(f), as: .image, named: "PingFang")
+    }
+
+    do {
+      let f = textFrame(
+        "X测X测XX", font: font, width: width + 1, maxLineCount: 1,
+        lastLineTruncationMode: .middle)
+      assertSnapshot(of: image(f), as: .image, named: "PingFang")
+    }
+
+    do {
+      let f = textFrame(
+        "XX测X测X", font: font, width: width + 1, maxLineCount: 1,
+        lastLineTruncationMode: .middle)
+      assertSnapshot(of: image(f), as: .image, named: "Hoefler")
+    }
+
+    do {
+      let f = textFrame(
+        "XX测X测X测X", font: font, width: width + 1, maxLineCount: 1,
+        lastLineTruncationMode: .middle)
+      assertSnapshot(of: image(f), as: .image, named: "Hoefler")
+    }
+
+    do {
+      let f = textFrame(
+        "XX测测X测X测X", font: font, width: width + 1, maxLineCount: 1,
+        lastLineTruncationMode: .middle)
+      assertSnapshot(of: image(f), as: .image, named: "PingFang")
+    }
+  }
+
+}

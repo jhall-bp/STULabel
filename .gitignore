@@ -1,7 +1,9 @@
 Tests/ImageDiffs
 build/
+.build/
 xcuserdata/
 *.xccheckout
 *.xcscmblueprint
 .idea
-
+.agents/skills/
+.DS_Store

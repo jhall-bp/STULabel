@@ -1,14 +1,12 @@
 
-[![CircleCI](https://circleci.com/gh/stephan-tolksdorf/STULabel.svg?style=svg)](https://circleci.com/gh/stephan-tolksdorf/STULabel)
-[![TravisCI](https://travis-ci.com/stephan-tolksdorf/STULabel.svg?branch=master)](https://travis-ci.com/stephan-tolksdorf/STULabel)
-[![Swift 4.2](https://img.shields.io/badge/Swift-4.2-orange.svg?style=flat)](https://swift.org)
-[![Version](https://img.shields.io/cocoapods/v/STULabelSwift.svg?style=flat)](http://cocoapods.org/pods/STULabelSwift)
-![Platform](https://img.shields.io/cocoapods/p/STULabelSwift.svg?style=flat)
-[![License](https://img.shields.io/cocoapods/l/STULabelSwift.svg?style=flat)](https://github.com/stephan-tolksdorf/STULabel/blob/master/LICENSE.txt)
+[![CI](https://github.com/jhall-bp/STULabel/actions/workflows/ci.yml/badge.svg)](https://github.com/jhall-bp/STULabel/actions/workflows/ci.yml)
+[![Swift 6.3](https://img.shields.io/badge/Swift-6.3-orange.svg?style=flat)](https://swift.org)
+![Platform](https://img.shields.io/badge/platform-iOS%2026%2B-blue.svg?style=flat)
+[![License](https://img.shields.io/badge/license-2--clause%20BSD-blue.svg?style=flat)](https://github.com/stephan-tolksdorf/STULabel/blob/master/LICENSE.txt)
 [![Twitter](https://img.shields.io/badge/twitter-@s_tolksdorf-blue.svg)](http://twitter.com/s_tolksdorf)
 
 
-STULabel is an open source iOS framework for Swift and Objective-C that provides a label view (`STULabel`), a label layer (`STULabelLayer`) and a flexible API for thread-safe text layout and rendering  (`STUShapedString`, `STUTextFrame`). The framework is implemented in Objective-C++ on top of the lower-level parts of the Core Text API. STULabel has a Swift overlay framework (STULabelSwift) that provides a convenient Swift API.
+STULabel is an open source iOS library for Swift that provides a label view (`STULabel`), a label layer (`STULabelLayer`) and a flexible API for thread-safe text layout and rendering  (`STUShapedString`, `STUTextFrame`). The library is implemented in Objective-C++ on top of the lower-level parts of the Core Text API. `STULabelSwift` is the preferred Swift overlay and re-exports the core `STULabel` module.
 
 ##### Table of Contents
 - [Features](#stulabel-features)
@@ -62,54 +60,61 @@ The STULabel library incorporates data derived from the Unicode Character Databa
 
 ## Integration
 
-### CocoaPods integration
+### Swift Package Manager
 
-If you want to use STULabel from Objective-C code, add the following to your Podfile:
+STULabel supports iOS 26 and Swift 6.3. In Xcode, choose **File → Add Package Dependencies…**, enter `https://github.com/jhall-bp/STULabel.git`, and add the `STULabelSwift` product to your application target.
+
+```swift
+import STULabelSwift
+
+let label = STULabel()
+label.text = "Hello, SwiftPM"
 ```
-pod 'STULabel', '~> 0.8.12'
+
+`STULabelSwift` re-exports `STULabel`, so the core types and the Swift overlay are available from that single import. SwiftPM automatically embeds the package's localized resource bundle; no separate resource target or copy-resources build phase is required for the default link actions.
+
+### Swift attributed strings
+
+Use the `stu` attribute scope when converting between Foundation's attributed-string types:
+
+```swift
+let text = try AttributedString(nsText, including: \.stu)
+let restored = try NSAttributedString(text, including: \.stu)
+label.attributedText = restored
 ```
 
-If you want to use STULabel from Swift code, add the following to your Podfile:
+The scope preserves STULabel backgrounds, paragraph styles, truncation scopes, attachments, and
+hyphenation locales together with UIKit and accessibility attributes. Attachment and truncation-scope
+identity is preserved. STULabel regenerates attachment run delegates during shaping; other Core Text
+consumers can call `stu_attributedStringByAddingCTRunDelegatesForSTUTextAttachments()`.
+
+### Core module and Clang submodules
+
+For Objective-C compatibility or advanced use, add the `STULabel` product instead and import the core module directly:
+
+```objective-c
+@import STULabel;
+@import STULabel.Mutex;
 ```
-pod 'STULabelSwift', '~> 0.8.12'
-```
 
-STULabel is a dependency of STULabelSwift.
+The existing `Unsafe`, `DynamicTypeFontScaling`, `ImageUtils`, `MainScreenProperties`, `Mutex`, `ObjCRuntimeWrappers`, and `SwiftExtensions` submodules remain available.
 
-### Manual integration
+### Package dependency constraint
 
-- The STULabel project contains separate schemes for building STULabel and STULabelSwift both as dynamic and as static frameworks. 
-- You should only link STULabelSwift  if you want to use STULabel from Swift code.
-- If you want to use the static framework(s), you need to manually add the  `STULabelResources.bundle` product to your app or framework target. (The resources bundle contains the localized strings for the default link action sheets.)
-- One way to manually integrate STULabel into your Xcode project is as follows:
-  1. Close the STULabel project in Xcode if it is open.
-  2. Open your project in Xcode if it isn't already open.
-  3. Drag the STULabel project from Finder into the project navigator pane of the Xcode window of your project.
-  4. Reveal the subtree below `STULabel.xcodeproj` in the project navigator and reveal the items in the `Products` group. You should now see two `STULabel.framework` items, two `STULabelSwift.framework` items, a `STULabelResources.bundle` and some other items. The identically named framework items are the dynamic and static builds of the respective frameworks. You can identify the static frameworks by their full paths in the Xcode file inspector (in the right Xcode pane). For example, the full path of the static `STULabel.framework` ends with ' `-static/STULabel.framework`'. 
-  5. Select your project at the top of the Xcode project navigator pane.
-  6. Select your app or framework target in the center view (the standard editor view in the middle of the window).
-  7. Select the 'General' tab in the center view.
-  8. If you want to use the dynamic framework(s):
-      * Drag the *non-static* `STULabel.framework` from the `Products` group of  the `STULabel.xcodeproj` in the project navigator pane to the 'Embedded Binaries' section in the center view. When you drop it there, the framework will also be added below below in the 'Linked Frameworks and Libraries' list.
-      * Do the same with the  *non-static* `STULabelSwift.framework` if you want to use Swift.
-    
-      If you want to use the static framework(s) instead:
-      * Add the following items to the 'Linked Frameworks and Libraries' section, e.g. by clicking on the '+' button and selecting the respective items:
-        - `STULabel.framework` from the static target,
-        - `STULabelSwift.framework` from the static target, if you want to use Swift,
-        - `libc++.tbd`, unless that library was already added before.
-      * Select the 'Build Phases' tab in the center view.
-      * Add the static `STULabel(Swift)` framework(s) that you just added to the list of linked frameworks also to the list of 'Target dependencies'. 
-      * Add `STULabelResources` to the 'Target dependencies'.
-      * Reveal the 'Copy Bundle Resources' section.
-      * Drag the `STULabelResources.bundle` from the `Products` group of the `STULabel.xcodeproj` to the 'Copy Bundle Resources' section.
-      * Select the 'Build Settings' tab in the center view.
-      * Add `$(BUILD_DIR)/$(CONFIGURATION)$(EFFECTIVE_PLATFORM_NAME)-static` to the 'Framework Search Paths'.
+The package uses required unsafe compiler flags to preserve the core's ARC/no-ARC, Objective-C++, and C++ build behavior. Add it directly to an Xcode application project; SwiftPM does not permit a product using unsafe flags to be a dependency of another Swift package.
 
 ### LLDB formatters
 
-The STULabel source contains an [LLDB Python script](STULabel/stu_label_lldb_formatters.py) that defines data formatters for various types defined by the library. If you find yourself stepping through STULabel code in Xcode, importing this script will improve your debugging experience.
+The STULabel source contains an [LLDB Python script](Source/STULabel/stu_label_lldb_formatters.py) that defines data formatters for various types defined by the library. If you find yourself stepping through STULabel code in Xcode, importing this script will improve your debugging experience.
   
+## Running the tests
+
+Open the package in Xcode 27.2, select the `STULabel-Package` scheme and the **iPhone 18 Pro (iOS 27.2)** simulator, then run the tests. CI runs `just test` on the same simulator for all three test targets (Swift, Objective-C ARC, and Objective-C no-ARC). `just test-fast` and the [Release benchmarks](Benchmarks/README.md) use it too.
+
+The checked-in image references were recorded on iOS 27.0 and verified on iOS 27.2. Core Text font rasterization can change glyph-edge pixels across OS versions. Reproduce any differences on the pinned simulator before changing reference images or tolerances.
+
+SnapshotTesting is temporarily pinned to 1.18.9 because 1.19.x can read beyond grayscale or RGB image buffers while producing a failure image. Run `SnapshotComparisonTests` before upgrading the dependency. It exercises that failure-reporting path, including perceptual comparison. This version reports snapshot failure images through paths in the test log.
+
 ## Support
 
 If you've found a bug, please create a GitHub issue. If possible, please provide sample code that reproduces the issue.
@@ -136,7 +141,7 @@ The `UITableView` example in the Demo app lets you enable or disable async and p
 
 You can enable asynchronous rendering for `STULabel` views simply by setting the `displaysAsynchronously` property to true. 
 
-Doing the full text layout asynchronously is a bit more complicated, since you'll have to do it e.g. in a collection view prefetch handler and you need to know all the relevant layout parameters in advance in order to configure the [`STULabelPrerenderer`](STULabel/STULabelPrerenderer.h) object. 
+Doing the full text layout asynchronously is a bit more complicated, since you'll have to do it e.g. in a collection view prefetch handler and you need to know all the relevant layout parameters in advance in order to configure the [`STULabelPrerenderer`](Source/STULabel/STULabelPrerenderer.h) object.
 
 However, often you don't need to do the full layout on a background thread to achieve absolutely smooth scrolling with 60 or 120 FPS. Doing just the text shaping in advance, by constructing `STUShapedString` instances for the attributed strings that you want to display, and then configuring the label views the with the shaped strings instead of the attributed strings will already improve layout performance considerably.
 
@@ -186,15 +191,13 @@ The Auto Layout support for `UILabel` and `UITextView`  in UIKit makes extensive
     }
     ```
 
-    The `layoutIfNeeded()`  call ensures that all labels already have the correct width when `systemLayoutSizeFitting` is called. (When `UITableView` calls this method, the cell's width already matches `targetSize.width`. If it didn't, you could just [adjust the cell's bounds before calling `self.layoutIfNeeded`](Demo/AutoHeightTableViewCell.swift).)
+    The `layoutIfNeeded()`  call ensures that all labels already have the correct width when `systemLayoutSizeFitting` is called. (When `UITableView` calls this method, the cell's width already matches `targetSize.width`. If it didn't, you could just [adjust the cell's bounds before calling `self.layoutIfNeeded`](Demo/Demo/AutoHeightTableViewCell.swift).)
   
-- Returning a `STULabel` from an `viewForFirstBaselineLayout` or `viewForFirstBaselineLayout` property will not have the desired effect due to UIKit private API limitations. However, if you override `firstBaselineAnchor` and `lastBaselineAnchor` instead and pass on the respective anchors from the label subview, baseline constraints should work as expected.
+- To expose the baselines of a `STULabel` subview, override `firstBaselineAnchor` and `lastBaselineAnchor` and return the label’s corresponding anchors. UIKit’s private baseline handling limits what `viewForFirstBaselineLayout` and `viewForLastBaselineLayout` can provide for a custom label.
   
-- The system spacing contraints introduced in iOS 11 that you can create e.g. with `constraint(equalToSystemSpacingBelow:multiplier:)` will not work properly with `STULabel` views, because they rely on private UIKit APIs. (The exact behaviour of these constraints is undocumented. The iOS 12 implementation calculates a spacing that depends only on the font of the first character of any involved label. Any other font and any paragraph style is ignored.)
+- System spacing constraints created with APIs such as `constraint(equalToSystemSpacingBelow:multiplier:)` do not work properly with `STULabel` views because they rely on private UIKit behavior.
   
-  As a replacement for the vertical system spacing constraints, STULabel provides `NSLayoutYAxisAnchor` extension methods that allow you to create constraints relative to the exact line heights of the involved `STULabel` views, see [`NSLayoutAnchor+STULabelSpacing.overlay.swift`](STULabelSwift/NSLayoutAnchor+STULabelSpacing.overlay.swift) or [`NSLayoutAnchor+STULabelSpacing.h`](STULabel/NSLayoutAnchor+STULabelSpacing.h).
-  
-- On iOS 9 creating a baseline constraint directly with `NSLayoutConstraint.init` will not work properly if it involves a `STULabel` view. You can work around this limitation by creating the constraint with the help of a layout anchor instead. iOS 10 and later iOS versions don't have this issue because the `NSLayoutConstraint` initializer automatically fetches the respective layout anchors.
+  As a replacement for the vertical system spacing constraints, STULabel provides `NSLayoutYAxisAnchor` extension methods that allow you to create constraints relative to the exact line heights of the involved `STULabel` views, see [`NSLayoutAnchor+STULabelSpacing.overlay.swift`](Source/STULabelSwift/NSLayoutAnchor+STULabelSpacing.overlay.swift) or [`NSLayoutAnchor+STULabelSpacing.h`](Source/STULabel/NSLayoutAnchor+STULabelSpacing.h).
   
 ### Line height
 
@@ -283,7 +286,12 @@ underline thickness is calculated based both on the original font and the substi
 
 ### Other limitations
 
-- `STULabel` currently does not support text selection.  (The infrastructure for mapping points to characters already exists, but the selection logic, gesture recognition, etc. still needs to be implemented.)
+- Set `label.selectable = true` to enable non-editable native text selection.
+  Selection and Copy operate on the currently displayed text, including non-link truncation-token
+  content. A link in a truncation token, such as a "more" control, is not selectable. Existing
+  link context menus take precedence, so selection must begin outside a link. Implement
+  `STULabelDelegate.label(_:contextMenuConfigurationForLink:at:)` to vend each link's
+  `UIContextMenuConfiguration`.
 
 - `STULabel` and `STUTextFrame` don't support specifying an exclusion path, in contrast to  `UITextView` and `NSTextContainer`.
 
@@ -292,6 +300,3 @@ underline thickness is calculated based both on the original font and the substi
 - STULabel does not support vertical text.
 
 (This list is not complete.)
-
-
-

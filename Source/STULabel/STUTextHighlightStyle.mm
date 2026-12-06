@@ -1,0 +1,284 @@
+// Copyright 2017–2018 Stephan Tolksdorf
+
+#import "STUTextHighlightStyle-Internal.hpp"
+
+#import "stu/Assert.h"
+
+#import "STUTextAttributes-Internal.hpp"
+#import "STUTextFrame-Internal.hpp"
+
+#import "Internal/Equal.hpp"
+#import "Internal/InputClamping.hpp"
+#import "Internal/NSCoderUtils.hpp"
+
+#import "Internal/CoreGraphicsUtils.hpp"
+
+#import "Internal/TextFrame.hpp"
+
+using namespace stu;
+using namespace stu_label;
+
+#define FOR_ALL_FIELDS(f)                                                                                              \
+  f(STUBackgroundAttribute *, background) f(UIColor *, textColor) f(UIColor *, shadowColor) f(UIColor *, strokeColor)  \
+      f(UIColor *, underlineColor) f(UIColor *, strikethroughColor) f(CGSize, shadowOffset)                            \
+          f(CGFloat, shadowBlurRadius) f(CGFloat, strokeWidth) f(NSUnderlineStyle, underlineStyle)                     \
+              f(NSUnderlineStyle, strikethroughStyle) f(bool, strokeButDoNotFill)
+
+#define DEFINE_FIELD(Type, name) Type _##name;
+
+@interface STUTextHighlightStyle () {
+@package // Accessed by the Builder's initWithStyle.
+  FOR_ALL_FIELDS(DEFINE_FIELD)
+}
+@end
+
+@implementation STUTextHighlightStyleBuilder {
+@package // Accessed by the Style's initWithBuilder.
+  FOR_ALL_FIELDS(DEFINE_FIELD)
+}
+
+#undef DEFINE_FIELD
+
+- (instancetype)init
+{
+  return [self initWithStyle:nil];
+}
+- (instancetype)initWithStyle:(STUTextHighlightStyle *)style
+{
+  if (style) {
+#define ASSIGN_FROM_STYLE(Type, name) _##name = style->_##name;
+    FOR_ALL_FIELDS(ASSIGN_FROM_STYLE)
+#undef ASSIGN_FROM_STYLE
+  }
+  return self;
+}
+
+- (void)setStrokeWidth:(CGFloat)width color:(nullable UIColor *)color doNotFill:(bool)doNotFill
+{
+  _strokeWidth = clampNonNegativeFloatInput(width);
+  _strokeColor = color;
+  _strokeButDoNotFill = doNotFill && _strokeWidth > 0;
+}
+
+- (void)setUnderlineStyle:(NSUnderlineStyle)style color:(nullable UIColor *)color
+{
+  _underlineStyle = style;
+  _underlineColor = color;
+}
+
+- (void)setStrikethroughStyle:(NSUnderlineStyle)style color:(nullable UIColor *)color
+{
+  _strikethroughStyle = style;
+  _strikethroughColor = color;
+}
+
+- (void)setShadowOffset:(CGSize)offset blurRadius:(CGFloat)blurRadius color:(nullable UIColor *)color
+{
+  _shadowOffset.width = clampFloatInput(offset.width);
+  _shadowOffset.height = clampFloatInput(offset.height);
+  _shadowBlurRadius = clampNonNegativeFloatInput(blurRadius);
+  _shadowColor = color;
+}
+
+@end
+
+@implementation STUTextHighlightStyle
+
+// Manually define getter methods, so that we don't have to declare the properties as "nonatomic".
+#define DEFINE_GETTER(Type, name)                                                                                      \
+  -(Type)name { return _##name; }
+FOR_ALL_FIELDS(DEFINE_GETTER)
+#undef DEFINE_GETTER
+
+- (BOOL)isEqual:(id)object
+{
+  if (self == object)
+    return true;
+  if (![object isKindOfClass:STUTextHighlightStyle.class])
+    return false;
+  STUTextHighlightStyle *const other = object;
+#define IF_NOT_EQUAL_RETURN_FALSE(Type, name)                                                                          \
+  if (!equal(_##name, other->_##name))                                                                                 \
+    return false;
+  FOR_ALL_FIELDS(IF_NOT_EQUAL_RETURN_FALSE)
+#undef IF_NOT_EQUAL_RETURN_FALSE
+  return true;
+}
+
+- (NSUInteger)hash
+{
+  const auto h =
+      hash(static_cast<UInt64>(_underlineStyle) | (static_cast<UInt64>(_strikethroughStyle) << 32), _textColor);
+  // Doesn't include most properties.
+  return narrow_cast<NSUInteger>(h);
+}
+
+- (instancetype)initWithBlock:(void (^STU_NOESCAPE)(STUTextHighlightStyleBuilder *))block
+{
+  STUTextHighlightStyleBuilder *const builder = [[STUTextHighlightStyleBuilder alloc] init];
+  block(builder);
+  return [self initWithBuilder:builder];
+}
+
+- (id)copyWithZone:(NSZone *__unused)zone
+{
+  return self;
+}
+
+- (instancetype)copyWithUpdates:(void (^STU_NOESCAPE)(STUTextHighlightStyleBuilder *))block
+{
+  STUTextHighlightStyleBuilder *const builder = [[STUTextHighlightStyleBuilder alloc] initWithStyle:self];
+  block(builder);
+  return [(STUTextHighlightStyle *)[self.class alloc] initWithBuilder:builder];
+}
+
+typedef enum : int
+{
+  textColorIndex = 0,
+  underlineColorIndex,
+  strikethroughColorIndex,
+  shadowColorIndex,
+  backgroundColorIndex,
+  backgroundBorderColorIndex,
+  strokeColorIndex
+} IndexInColorArray;
+static_assert(strokeColorIndex + 1 == ColorIndex::highlightColorCount);
+
+template <typename OutColorIndex>
+STU_INLINE bool setColor(TextHighlightStyle::ColorArray &colors,
+                         bool checkIfClear,
+                         UIColor *__unsafe_unretained __nullable color,
+                         IndexInColorArray index,
+                         OutColorIndex outColorIndex)
+{
+  const ColorFlags flags = !color ? ColorFlags::isClear : colorFlags(color);
+  if (!color || (checkIfClear && (flags & ColorFlags::isClear))) {
+    colors[index] = nullptr;
+    if constexpr (isSame<OutColorIndex, Out<Optional<ColorIndex>>>) {
+      outColorIndex = none;
+    } else {
+      static_assert(isSame<OutColorIndex, Out<ColorIndex>>);
+      outColorIndex = ColorIndex::reserved;
+    }
+    return false;
+  }
+  if (flags & ColorFlags::isBlack) {
+    colors[index] = nullptr;
+    outColorIndex = ColorIndex::black;
+    return true;
+  }
+  colors[index] = Color{color, flags};
+  outColorIndex = ColorIndex{narrow_cast<UInt16>(ColorIndex::highlightColorStartIndex + index)};
+  return true;
+}
+
+- (instancetype)init
+{
+  return [self initWithBuilder:nil];
+}
+- (instancetype)initWithBuilder:(STUTextHighlightStyleBuilder *__unsafe_unretained)builder
+{
+  if (builder) {
+#define ASSIGN_FROM_BUILDER(Type, name) _##name = builder->_##name;
+    FOR_ALL_FIELDS(ASSIGN_FROM_BUILDER)
+#undef ASSIGN_FROM_BUILDER
+  }
+  return self;
+}
+
+static TextHighlightStyle resolvedStyle(STUTextHighlightStyle *__unsafe_unretained self)
+{
+  TextHighlightStyle style{};
+  style.flagsMask = TextFlags{IntegerTraits<UnderlyingType<TextFlags>>::max};
+
+  const auto setFlags = [&](TextFlags flag, bool isPresent, bool clearIfNotPresent) {
+    if (isPresent) {
+      style.flags |= flag;
+    } else if (!clearIfNotPresent) {
+      return;
+    }
+    style.flagsMask &= ~flag;
+  };
+
+  auto &colors = style.colors;
+
+  if (self->_textColor) {
+    setColor(colors, false, self->_textColor, textColorIndex, Out{style.textColorIndex});
+  }
+  if (self->_strokeColor || self->_strokeWidth != 0) {
+    const Float32 strokeWidth = narrow_cast<Float32>(self->_strokeWidth);
+    setColor(colors, false, self->_strokeColor, strokeColorIndex, Out{style.info.stroke.colorIndex});
+    const bool hasStroke = strokeWidth > 0;
+    if (hasStroke) {
+      style.info.stroke.strokeWidth = strokeWidth;
+      style.info.stroke.doNotFill = self->_strokeButDoNotFill;
+    }
+    setFlags(TextFlags::hasStroke, hasStroke, self->_strokeColor != nil);
+  }
+  if (self->_underlineColor || self->_underlineStyle) {
+    style.info.underline.setStyle(self->_underlineStyle);
+    const bool hasStyle = !!style.info.underline.style();
+    const bool isNotClear =
+        setColor(colors, true, self->_underlineColor, underlineColorIndex, Out{style.info.underline.colorIndex});
+    const bool hasUnderline = hasStyle && (self->_underlineColor == nil || isNotClear);
+    setFlags(TextFlags::hasUnderline, hasUnderline, hasStyle || self->_underlineColor);
+  }
+  if (self->_strikethroughColor || self->_strikethroughStyle) {
+    style.info.strikethrough.style = self->_strikethroughStyle;
+    const bool hasStyle = style.info.strikethrough.style != StrikethroughStyle{};
+    const bool isNotClear = setColor(
+        colors, true, self->_strikethroughColor, strikethroughColorIndex, Out{style.info.strikethrough.colorIndex});
+    const bool hasStrikethrough = hasStyle && (self->_strikethroughColor == nil || isNotClear);
+    setFlags(TextFlags::hasStrikethrough, hasStrikethrough, hasStyle || self->_strikethroughColor);
+  }
+  if (self->_shadowColor || self->_shadowBlurRadius != 0 || self->_shadowOffset.width != 0 ||
+      self->_shadowOffset.height != 0) {
+    UIColor *__unsafe_unretained shadowColor = self->_shadowColor;
+    if (!shadowColor) {
+      static UIColor *defaultColor;
+      static dispatch_once_t once;
+      dispatch_once_f(&once, nullptr, [](void *) {
+        defaultColor = [[NSShadow alloc] init].shadowColor;
+        STU_DEBUG_ASSERT(defaultColor);
+        if (defaultColor && ![defaultColor isKindOfClass:UIColor.class]) { // Needed for Catalyst.
+          defaultColor = [UIColor colorWithCGColor:defaultColor.CGColor];
+        }
+      });
+      shadowColor = defaultColor;
+    }
+    const bool isNotClear = setColor(colors, true, shadowColor, shadowColorIndex, Out{style.info.shadow.colorIndex});
+    if (isNotClear) {
+      style.info.shadow.offsetX = narrow_cast<Float32>(self->_shadowOffset.width);
+      style.info.shadow.offsetY = narrow_cast<Float32>(self->_shadowOffset.height);
+      style.info.shadow.blurRadius = narrow_cast<Float32>(self->_shadowBlurRadius);
+    }
+    setFlags(TextFlags::hasShadow, isNotClear, true);
+  }
+  if (self->_background) {
+    const bool hasFill =
+        setColor(colors, true, self->_background->_color,
+                 backgroundColorIndex, Out{style.info.background.colorIndex});
+    const bool hasBorder =
+        setColor(colors, true, self->_background->_borderWidth == 0 ? nil : self->_background->_borderColor,
+                 backgroundBorderColorIndex, Out{style.info.background.borderColorIndex});
+    const bool hasBackground = hasFill || hasBorder;
+    if (hasBackground) {
+      style.info.background.stuAttribute = self->_background;
+    }
+    setFlags(TextFlags::hasBackground, hasBackground, true);
+  }
+  // Aggregate the color flags.
+  TextFlags flags{style.flags};
+  for (ColorRef color : style.colors) {
+    flags |= color.textFlags();
+  }
+  style.flags = flags;
+  return style;
+}
+
+- (TextHighlightStyle)stu_resolvedStyle
+{
+  return resolvedStyle(self);
+}
+
+@end
