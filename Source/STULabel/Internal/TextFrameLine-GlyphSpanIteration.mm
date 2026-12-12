@@ -2,6 +2,7 @@
 
 #import "TextFrame.hpp"
 
+#import "GlyphStringRanges.hpp"
 #import "NSStringRef.hpp"
 #import "UnicodeCodePointProperties.hpp"
 
@@ -343,46 +344,6 @@ ShouldStop TextFrameLine::forEachStyledGlyphSpan(
   return {};
 }
 
-static Int findGlyphStringEndIndex(Int glyphIndex,
-                                   ArrayRef<const Int> stringIndices,
-                                   bool isRTL,
-                                   Int runStringEndIndex,
-                                   const Int *__nullable sortedStringIndices,
-                                   InOut<Int> inOutSortedStringIndicesCursor)
-{
-  const Int glyphStringIndex = stringIndices[glyphIndex];
-  if (STU_LIKELY(!sortedStringIndices)) {
-    Int i = glyphIndex;
-    if (!isRTL) {
-      do
-        ++i;
-      while (i < stringIndices.count() && stringIndices[i] <= glyphStringIndex);
-      return i < stringIndices.count() ? stringIndices[i] : runStringEndIndex;
-    } else {
-      do
-        --i;
-      while (i >= 0 && stringIndices[i] <= glyphStringIndex);
-      return i >= 0 ? stringIndices[i] : runStringEndIndex;
-    }
-  } else { // stringIndices is non-monotonic.
-    Int i = inOutSortedStringIndicesCursor;
-    if (sortedStringIndices[i] < glyphStringIndex) {
-      do
-        ++i;
-      while (sortedStringIndices[i] < glyphStringIndex);
-    } else {
-      while (sortedStringIndices[i] > glyphStringIndex) {
-        --i;
-      }
-    }
-    inOutSortedStringIndicesCursor = i;
-    do
-      ++i;
-    while (i < stringIndices.count() && sortedStringIndices[i] == glyphStringIndex);
-    return i < stringIndices.count() ? sortedStringIndices[i] : runStringEndIndex;
-  }
-}
-
 template <int maxInnerOffsetCount>
 [[nodiscard]] static ShouldStop enumerateStyledLigatureSubspans(
     StyledGlyphSpan &span,
@@ -481,18 +442,7 @@ forEachStyledGlyphSpanSubspan(StyledGlyphSpan &span,
   if (glyphIndexRange.isEmpty())
     return {};
 
-  const auto stringIndices = GlyphSpan{run, {0, runGlyphCount}, unchecked}.stringIndicesArray();
-
-  const CTRunStatus runStatus = run.status();
-  const bool isRTL = runStatus & kCTRunStatusRightToLeft;
-  const bool isNonMonotonic = runStatus & kCTRunStatusNonMonotonic;
-
-  TempArray<Int> sortedStringIndices;
-  if (isNonMonotonic) {
-    sortedStringIndices = TempArray<Int>{uninitialized, Count{stringIndices.count()}, sortedStringIndices.allocator()};
-    array_utils::copyConstructArray(stringIndices, sortedStringIndices.begin());
-    sortedStringIndices.sort([](Int lhs, Int rhs) { return lhs < rhs; });
-  }
+  GlyphStringRanges glyphRanges{GlyphSpan{run, {0, runGlyphCount}, unchecked}, runStringRange.end, run.status()};
 
   const int maxLigatureInnerOffsetCount = 15;
   Array<Range<Int>, Fixed, maxLigatureInnerOffsetCount + 1> graphemeClusterStringRanges;
@@ -503,14 +453,8 @@ forEachStyledGlyphSpanSubspan(StyledGlyphSpan &span,
   Range<Int> subspanStringRange = Range{runStringRange.end, runStringRange.start}; // empty
   bool subspanIsDrawn = false;
   bool subspanIsOverridden = false;
-  for (Int glyphIndex = subspanStartIndex, sortedStringIndicesCursor = glyphIndex;;) {
-    Range<Int> glyphStringRange{stringIndices[glyphIndex],
-                                findGlyphStringEndIndex(glyphIndex,
-                                                        stringIndices,
-                                                        isRTL,
-                                                        runStringRange.end,
-                                                        sortedStringIndices.begin(),
-                                                        InOut{sortedStringIndicesCursor})};
+  for (Int glyphIndex = subspanStartIndex;;) {
+    const Range<Int> glyphStringRange = glyphRanges[glyphIndex];
     Int ligatureInnerPositionCount = 0;
     bool glyphIsDrawn = drawnRange.overlaps(glyphStringRange);
     bool glyphIsOverridden = overrideRange.overlaps(glyphStringRange);
