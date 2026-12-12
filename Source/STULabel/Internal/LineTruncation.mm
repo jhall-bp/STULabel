@@ -38,9 +38,8 @@ struct Iterator
   bool isStringForwardIterator_;
   bool isRightToLeftIterator_;
   bool isReversed_;
-  bool isRightToLeftRun_;
   bool isNonMonotonicRun_;
-  /// !run_ || (isRightToLeftRun_ != isRightToLeftLine_) || runGlyphCount_ == 0
+  /// An empty, oppositely directed or reordered run cannot be split.
   bool skipRun_;
 
   /// The sum of the typographic width skipped by the iterator.
@@ -61,7 +60,9 @@ struct Iterator
   /// or 0 if there is no such glyph.
   Int glyphIndex_;
 
-  /// Is only set if skipRun.
+  /// UTF-16 boundary reached by counting complete runs in visual order. In a
+  /// bidi embedding this can differ from the furthest logical index reached.
+  Int runBoundary_;
   Range<Int> runStringRange_;
 
   ArrayRef<const Int> stringIndices_;
@@ -74,9 +75,9 @@ struct Iterator
       : attributedString_{line.attributedString}, string_{attributedString_.string}, lineStringRange_{line.stringRange},
         runs_{line.runs}, isRightToLeftLine_{line.isRightToLeftLine}, isStringForwardIterator_{!startAtEndOfLineString},
         isRightToLeftIterator_{isStringForwardIterator_ == isRightToLeftLine_}, isReversed_{false},
-        isRightToLeftRun_{false}, isNonMonotonicRun_{false}, skipRun_{true}, offset_{0},
+        isNonMonotonicRun_{false}, skipRun_{true}, offset_{0},
         stringIndex_{isStringForwardIterator_ ? lineStringRange_.start : lineStringRange_.end},
-        runIndex_{!isRightToLeftIterator_ ? -1 : runs_.count()}
+        runIndex_{!isRightToLeftIterator_ ? -1 : runs_.count()}, runBoundary_{stringIndex_}
   {
     if (minOffset <= 0) {
       loadNextRun();
@@ -134,8 +135,10 @@ private:
     isRightToLeftIterator_ = !isRightToLeftIterator_;
     if (!skipRun_) {
       glyphIndex_ += one_minusOne_Int[isRightToLeftIterator_];
-      if (0 <= glyphIndex_ && glyphIndex_ < runGlyphCount())
+      if (0 <= glyphIndex_ && glyphIndex_ < runGlyphCount()) {
+        runBoundary_ = isForwardIterator ? runStringRange_.start : runStringRange_.end;
         return;
+      }
     }
     loadNextRun();
     STU_ASSUME(isForwardIterator == isStringForwardIterator_);
@@ -191,6 +194,13 @@ private:
 
   bool loadNextRun();
 
+  // Digits inside RTL text can run left to right but precede an earlier
+  // logical run on screen. Breaking inside them would leave a hole in the text.
+  bool isInOrder(Range<Int> range) const
+  {
+    return runBoundary_ == (isStringForwardIterator_ ? range.start : range.end);
+  }
+
   STU_INLINE
   Int glyphStringIndex()
   {
@@ -233,7 +243,6 @@ void Iterator::advanceToInitialMinOffset(const Float64 minOffset)
 {
   STU_ASSERT(!run_); // This method is only called from the constructor.
   const Int minusOneIfRightToLeftIterator = one_minusOne_Int[isRightToLeftIterator_];
-  const CTRunStatus isRTLStatus = isRightToLeftLineAsCTRunStatus();
   Float64 offset = 0;
   Int runIndex = runIndex_;
   Int stringIndex = stringIndex_;
@@ -243,13 +252,18 @@ void Iterator::advanceToInitialMinOffset(const Float64 minOffset)
       break;
     const GlyphRunRef run = runs_[runIndex];
     const Float64 nextOffset = offset + run.typographicWidth();
-    if (nextOffset > minOffset && isRTLStatus == (run.status() & kCTRunStatusRightToLeft))
+    // Let advance() cross the target at a valid boundary. Skipping past it
+    // here can consume multiple independent runs that a single reversal can't undo.
+    if (nextOffset >= minOffset)
       break;
+    const Range<Int> range = run.stringRange();
     offset = nextOffset;
     if (isStringForwardIterator_) {
-      stringIndex = max(stringIndex, run.stringRange().end);
+      runBoundary_ += range.count();
+      stringIndex = max(stringIndex, range.end);
     } else {
-      stringIndex = min(stringIndex, run.stringRange().start);
+      runBoundary_ -= range.count();
+      stringIndex = min(stringIndex, range.start);
     }
   }
   offset_ = offset;
@@ -262,7 +276,7 @@ void Iterator::advanceToInitialMinOffset(const Float64 minOffset)
     stringIndex_ = string_.startIndexOfGraphemeClusterAt(stringIndex, &regionalIndicatorRunCache_);
   }
   loadNextRun();
-  while (offset_ < minOffset) {
+  while (offset_ < minOffset && canAdvance()) {
     advance();
   }
 }
@@ -278,12 +292,11 @@ bool Iterator::loadNextRun()
     runGlyphCount_ = run_->count();
     glyphIndex_ = !isRightToLeftIterator_ ? 0 : max(runGlyphCount_ - 1, 0);
     const auto runStatus = run_->status();
-    isRightToLeftRun_ = runStatus & kCTRunStatusRightToLeft;
     isNonMonotonicRun_ = runStatus & kCTRunStatusNonMonotonic;
-    skipRun_ = runGlyphCount_ <= 0 || (isRightToLeftRun_ != isRightToLeftLine_);
-    if (skipRun_) {
-      runStringRange_ = run_->stringRange();
-    } else {
+    runStringRange_ = runs_.count() == 1 ? lineStringRange_ : run_->stringRange();
+    skipRun_ = runGlyphCount_ <= 0 || !isInOrder(runStringRange_)
+               || (runStatus & kCTRunStatusRightToLeft) != isRightToLeftLineAsCTRunStatus();
+    if (!skipRun_) {
       stringIndices_ = ArrayRef<const Int>();
       if (!isNonMonotonicRun_) {
         if (const Int *const stringIndices = CTRunGetStringIndicesPtr(run_->ctRun())) {
@@ -294,7 +307,6 @@ bool Iterator::loadNextRun()
     return true;
   }
   run_ = none;
-  isRightToLeftRun_ = false;
   isNonMonotonicRun_ = false;
   skipRun_ = true;
   runIndex_ = !isRightToLeftIterator_ ? runs_.count() : -1;
@@ -360,11 +372,13 @@ template <bool isStringForwardIter> STU_NO_INLINE bool Iterator::advanceImpl()
         }
       }
     }
+    runBoundary_ += isStringForwardIter ? runStringRange_.count() : -runStringRange_.count();
     const bool isEnd = !loadNextRun();
     const bool isAdvanced = hasAdvanced();
     if (isEnd)
       return isAdvanced;
-    if (!isAdvanced)
+    // Consume all intervening runs before accepting a contiguous boundary.
+    if (!isAdvanced || (isStringForwardIter ? runBoundary_ < stringIndex_ : runBoundary_ > stringIndex_))
       continue;
     if (!skipRun_) {
       const Int stringIndex = glyphStringIndex();
@@ -476,10 +490,8 @@ static ExcisedGlyphRange findRangeToExciseForStartOrEndTruncation(
                 MinInitialOffset{startAtTruncatedEnd ? minTruncationWidth : maxWidth}};
   if (!startAtTruncatedEnd) {
     iter.reverseDirectionAndInvertOffsetRelativeToLineWidth(line.width);
-    if (iter.offset() < minTruncationWidth) {
+    while (iter.offset() < minTruncationWidth && iter.canAdvance())
       iter.advance();
-      STU_DEBUG_ASSERT(iter.offset() >= minTruncationWidth);
-    }
   }
   // Advancing the iterator now enlarges the excision range and iter.offset() is the width of the
   // excision.
@@ -501,7 +513,7 @@ static ExcisedGlyphRange findRangeToExciseForStartOrEndTruncation(
   for (;;) {
     removedWidth = iter.offset() - (isRightTruncated ? iter.leftPartWidthAdjustment(position TOKEN_GLYPH)
                                                      : iter.rightPartWidthAdjustment(position TOKEN_GLYPH));
-    if (removedWidth >= minTruncationWidth)
+    if (removedWidth >= minTruncationWidth || !iter.canAdvance())
       break;
     iter.advance();
     position = iter.position();
@@ -660,18 +672,27 @@ static ExcisedGlyphRange findRangeToExciseForMiddleTruncation(
   RunGlyphIndex positionR = iterR.position();
   Float64 leftWidth = iterL.offset() + iterL.leftPartWidthAdjustment(positionL LEFT_TOKEN_GLYPH);
   Float64 rightWidth = iterR.offset() + iterR.rightPartWidthAdjustment(positionR RIGHT_TOKEN_GLYPH);
+  // Reversing across reordered runs can skip a different group of glyphs than the
+  // lookahead. Balance the remaining widths again, trimming only a side with glyphs.
+  const auto preferRight = [&] {
+    if (truncationType == kCTLineTruncationEnd)
+      return &iterS == &iterR && iterS.stringIndex() > truncationRange.start;
+    if (truncationType == kCTLineTruncationStart)
+      return &iterE == &iterR && iterE.stringIndex() < truncationRange.end;
+    return rightWidth > leftWidth;
+  };
   while (leftWidth + rightWidth > maxWidth) {
-    if (isMiddleStartOrEndTruncation &&
-        (truncationType == kCTLineTruncationEnd ? (&iterS != &iterL && iterS.stringIndex() > truncationRange.start)
-                                                : (&iterE != &iterL && iterE.stringIndex() < truncationRange.end))) {
+    if (iterR.canAdvance() && (!iterL.canAdvance() || preferRight())) {
       iterR.advance();
       positionR = iterR.position();
-      rightWidth = iterR.offset() + iterR.rightPartWidthAdjustment(positionR LEFT_TOKEN_GLYPH);
-      continue;
+      rightWidth = iterR.offset() + iterR.rightPartWidthAdjustment(positionR RIGHT_TOKEN_GLYPH);
+    } else if (iterL.canAdvance()) {
+      iterL.advance();
+      positionL = iterL.position();
+      leftWidth = iterL.offset() + iterL.leftPartWidthAdjustment(positionL LEFT_TOKEN_GLYPH);
+    } else {
+      break;
     }
-    iterL.advance();
-    positionL = iterL.position();
-    leftWidth = iterL.offset() + iterL.leftPartWidthAdjustment(positionL RIGHT_TOKEN_GLYPH);
   }
 
   Range<Int> stringRange{iterS.stringIndex(), iterE.stringIndex()};

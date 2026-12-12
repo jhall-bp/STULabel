@@ -46,20 +46,16 @@ STU_NO_INLINE STU_NO_RETURN void LabelPrerenderer::attemptedMutationOfFrozenObje
   STU_CHECK_MSG(false, "ERROR: Attempted mutation of frozen STULabelPrerenderer object.");
 }
 
-void LabelPrerenderer::invalidateShapedString_slowPath()
-{
-  shapedString_ = nil;
-  hasShapedString_ = false;
-  invalidateLayout();
-}
-
 void LabelPrerenderer::invalidateLayout_slowPath()
 {
+  // A fitted size is an output of the old layout, never the next layout's constraint.
+  if (sizeOptions_) {
+    params_.setSizeAndEdgeInsets(size_, contentInsets_);
+  }
   textFrame_ = nil;
   links_ = nil;
   textFrameInfo_.isValid = false;
   hasLayoutInfo_ = false;
-  hasTextFrame_ = false;
   completedLayout_.store(false, std::memory_order_relaxed);
 }
 
@@ -75,14 +71,10 @@ void LabelPrerenderer::layout()
     createTextFrame(nullptr); // Also calculates the layout info and links.
   } else {             // stringIsEmpty_
     textFrameInfo_ = LabelTextFrameInfo::empty;
-    textFrameOriginInLayer_ = CGPoint{};
-    if (sizeOptions_) {
-      params_.shrinkSizeToFitTextBounds(Rect<CGFloat>{}, sizeOptions_);
-    }
+    updateLayoutGeometry();
   }
   completedLayout_.store(true, std::memory_order_relaxed);
   hasLayoutInfo_ = true;
-  hasTextFrame_ = true;
 }
 
 void LabelPrerenderer::registerWaitingLabelLayer(LabelLayer &label)

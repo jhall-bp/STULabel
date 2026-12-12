@@ -269,13 +269,13 @@ public:
     // identity of the emoji font face.
 
     RC<CGFont> cgFont;
-    CGFloat appleColorEmojiSize;
+    CGFloat appleColorEmojiSize{};
     CGAffineTransform fontMatrix;
     bool fontMatrixIsIdentity;
     /// Indicates whether cgFont is the 'AppleColorEmoji' or '.AppleColorEmojiUI' font.
-    bool isAppleColorEmoji;
+    bool isAppleColorEmoji{};
     /// Indicates whether cgFont is the '.AppleColorEmojiUI' font.
-    bool isAppleColorEmojiUI;
+    bool isAppleColorEmojiUI{};
 
     /// @pre `fontSize == font.size()`
     explicit FontFace(FontRef font, CGFloat fontSize)
@@ -284,17 +284,17 @@ public:
       fontMatrixIsIdentity{fontMatrix == CGAffineTransformIdentity}
     {
       STU_DEBUG_ASSERT(fontSize == font.size());
+      // Only color fonts need the name check for Apple's non-linear emoji scaling.
+      if (!(CTFontGetSymbolicTraits(font.ctFont()) & kCTFontTraitColorGlyphs)) return;
       RC<CFString> name{CTFontCopyPostScriptName(font.ctFont()), ShouldIncrementRefCount{false}};
       const Int nameLength = CFStringGetLength(name.get());
-      isAppleColorEmoji = false;
-      isAppleColorEmojiUI = false;
       if (nameLength == 18) {
         isAppleColorEmojiUI = CFEqual(name.get(), (__bridge CFString*)@".AppleColorEmojiUI");
         isAppleColorEmoji = isAppleColorEmojiUI;
       } else if (nameLength == 15) {
         isAppleColorEmoji = CFEqual(name.get(), (__bridge CFString*)@"AppleColorEmoji");
       }
-      appleColorEmojiSize = isAppleColorEmoji ? fontSize : 0;
+      if (isAppleColorEmoji) appleColorEmojiSize = fontSize;
     }
 
     HashCode<UInt> hash();

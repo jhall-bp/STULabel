@@ -786,46 +786,57 @@ public:
 
   /// MARK: - Layout info
 
+private:
+  const LabelTextFrameInfo &layoutForMeasurement(CGSize innerSize)
+  {
+    if (textFrameInfo_.isValidForSize(innerSize, params_.displayScale()))
+      return textFrameInfo_;
+    if (measuringTextFrameInfo_.isValidForSize(innerSize, params_.displayScale()))
+      return measuringTextFrameInfo_;
+    // Layout can be ready while drawing or main-thread delivery is still pending.
+    // Measurement only needs the metrics. Leave the frame and image with their owner.
+    if (task_) {
+      const auto *info = task_->completedLayoutInfo();
+      if (info && info->isValidForSize(innerSize, params_.displayScale()))
+        return *info;
+    }
+    if (measuringTextFrameInfo_.isValid && !textFrameInfoIsValidForCurrentSize_) {
+      textFrame_ = measuringTextFrame_;
+      textFrameInfo_ = measuringTextFrameInfo_;
+    } else {
+      isInvalidated_ = false;
+    }
+    if (stringIsEmpty_) {
+      measuringTextFrame_ = nil;
+      measuringTextFrameInfo_ = LabelTextFrameInfo::empty;
+    } else {
+      if (!shapedString_) {
+        updateAttributedStringIfNecessary();
+        shapedString_ = STUShapedStringCreate(nil, attributedString_, params_.defaultBaseWritingDirection, nullptr);
+      }
+      measuringTextFrame_ = STUTextFrameCreateWithShapedString(
+          nil, shapedString_, innerSize, params_.displayScale(), textFrameOptions_);
+      measuringTextFrameInfo_ =
+          labelTextFrameInfo(textFrameRef(measuringTextFrame_), params_.verticalAlignment, params_.displayScale());
+    }
+    if (!textFrameInfoIsValidForCurrentSize_ &&
+        measuringTextFrameInfo_.isValidForSize(params_.maxTextFrameSize(), params_.displayScale())) {
+      std::swap(textFrame_, measuringTextFrame_);
+      std::swap(textFrameInfo_, measuringTextFrameInfo_);
+      textFrameInfoIsValidForCurrentSize_ = true;
+      updateTextFrameOrigin();
+      return textFrameInfo_;
+    }
+    return measuringTextFrameInfo_;
+  }
+
+public:
   CGSize sizeThatFits(CGSize size)
   {
     STU_ASSERT(is_main_thread());
     size = clampSizeInput(size);
     const CGSize innerSize = maxTextFrameSizeForLabelSize(size, contentInsets_, params_.displayScale());
-    const LabelTextFrameInfo *info;
-    if (textFrameInfo_.isValidForSize(innerSize, params_.displayScale())) {
-      info = &textFrameInfo_;
-    } else {
-      info = &measuringTextFrameInfo_;
-      if (!measuringTextFrameInfo_.isValidForSize(innerSize, params_.displayScale())) {
-        if (measuringTextFrameInfo_.isValid && !textFrameInfoIsValidForCurrentSize_) {
-          textFrame_ = measuringTextFrame_;
-          textFrameInfo_ = measuringTextFrameInfo_;
-        } else {
-          isInvalidated_ = false;
-        }
-        if (stringIsEmpty_) {
-          measuringTextFrame_ = nil;
-          measuringTextFrameInfo_ = LabelTextFrameInfo::empty;
-        } else {
-          if (!shapedString_) {
-            updateAttributedStringIfNecessary();
-            shapedString_ = STUShapedStringCreate(nil, attributedString_, params_.defaultBaseWritingDirection, nullptr);
-          }
-          measuringTextFrame_ = STUTextFrameCreateWithShapedString(
-              nil, shapedString_, innerSize, params_.displayScale(), textFrameOptions_);
-          measuringTextFrameInfo_ =
-              labelTextFrameInfo(textFrameRef(measuringTextFrame_), params_.verticalAlignment, params_.displayScale());
-        }
-        if (!textFrameInfoIsValidForCurrentSize_ &&
-            measuringTextFrameInfo_.isValidForSize(params_.maxTextFrameSize(), params_.displayScale())) {
-          std::swap(textFrame_, measuringTextFrame_);
-          std::swap(textFrameInfo_, measuringTextFrameInfo_);
-          textFrameInfoIsValidForCurrentSize_ = true;
-          updateTextFrameOrigin();
-          info = &textFrameInfo_;
-        }
-      }
-    }
+    const auto &info = layoutForMeasurement(innerSize);
     // We want to avoid having to recompute the layout information when the content scale is changed
     // after the label is zoomed in or out on in a ScrollView or similar view.
     const CGFloat scale =
@@ -838,7 +849,7 @@ public:
         }
       }
     }
-    return info->sizeThatFits(contentInsets_, sizeThatFitsDisplayScale_);
+    return info.sizeThatFits(contentInsets_, sizeThatFitsDisplayScale_);
   }
 
   Unretained<STUTextFrame * __nonnull> textFrame()
@@ -962,6 +973,33 @@ public:
     return links_;
   }
 
+  STUTextLinkArray *linksForTextFrame(STUTextFrame *frame, CGPoint origin, CGFloat displayScale)
+  {
+    // Never trigger layout of pending text while hit-testing the displayed text.
+    if (textFrame_ == frame && textFrameInfoIsValidForCurrentSize_ &&
+        textFrameOrigin_ == origin && params_.displayScale() == displayScale)
+      return links().unretained;
+
+    const TextFrame &text = textFrameRef(frame);
+    if (!(text.flags & STUTextFrameHasLink))
+      return emptySTUTextLinkArray().unretained;
+    return STUTextLinkArrayCreateWithTextFrameOriginAndDisplayScale(
+        text, origin, TextFrameScaleAndDisplayScale{text, displayScale});
+  }
+
+  STUTextFrame *textFrameForDisplayedLinks(STUTextLinkArray *links)
+  {
+    return hasContent_ && links == links_ ? temporaryTextFrame() : nil;
+  }
+
+  STUTextFrame *temporaryTextFrame()
+  {
+    STUTextFrame *const frame = textFrame().unretained;
+    if (hasContent_ && params_.releasesTextFrameAfterRendering && renderMode_ != LabelRenderMode::tiledSublayer)
+      releaseTextFrames();
+    return frame;
+  }
+
   /// MARK: - Properties not affecting layout
 
   void setOpaque(bool opaque)
@@ -1033,10 +1071,16 @@ public:
 
   void setOverrideLinkColor(UIColor *__unsafe_unretained color)
   {
-    if (params_.setOverrideLinkColor(color)) {
-      if (textFrameInfoIsValidForCurrentSize_ && (textFrameInfo_.flags & STUTextFrameHasLink)) {
+    if (!params_.setOverrideLinkColor(color))
+      return;
+    // A pending image is reusable only if we know it contains no links.
+    if (textFrameInfoIsValidForCurrentSize_) {
+      if (textFrameInfo_.flags & STUTextFrameHasLink)
         invalidateImage();
-      }
+    } else if (task_) {
+      const auto *info = task_->completedLayoutInfo();
+      if (!info || (info->flags & STUTextFrameHasLink))
+        invalidateImage();
     }
   }
 
@@ -1167,14 +1211,12 @@ public:
     // Replace all content-derived state, including text prepared before the first display.
     clearStringProperties();
     isInvalidated_ = false;
-    const bool canReuseShapedString =
-        renderingTraitsMatch && !prerenderer.stringIsEmpty() && prerenderer.hasShapedString();
-    shapedString_ = canReuseShapedString ? prerenderer.shapedString().unretained : nil;
+    shapedString_ = renderingTraitsMatch ? prerenderer.shapedStringForLayer().unretained : nil;
     attributedString_ =
         shapedString_ ? shapedString_->shapedString->attributedString : prerenderer.attributedString();
     stringIsEmpty_ = prerenderer.stringIsEmpty();
     fontIsExplicit_ = prerenderer.fontIsExplicit();
-    if (!canReuseShapedString) {
+    if (!shapedString_) {
       // The prerenderer's original text has no injected defaults. Resolve them for this layer's
       // environment when an existing shaped string cannot be reused.
       addMissingDefaultTextAttributes();
@@ -2602,6 +2644,23 @@ STU_REENABLE_CLANG_WARNING
 - (STUTextLinkArray *)links
 {
   return impl.links().unretained;
+}
+
+- (STUTextLinkArray *)stu_linksForTextFrame:(STUTextFrame *)frame
+                                    origin:(CGPoint)origin
+                              displayScale:(CGFloat)displayScale
+{
+  return impl.linksForTextFrame(frame, origin, displayScale);
+}
+
+- (STUTextFrame *)stu_textFrameForDisplayedLinks:(STUTextLinkArray *)links
+{
+  return impl.textFrameForDisplayedLinks(links);
+}
+
+- (STUTextFrame *)stu_textFrameForAccessibility
+{
+  return impl.temporaryTextFrame();
 }
 
 - (STUTextFrame *)textFrame

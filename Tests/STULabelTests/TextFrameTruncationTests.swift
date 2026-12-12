@@ -1,5 +1,6 @@
 // Copyright 2018 Stephan Tolksdorf
 
+import CoreText
 import STULabel
 import SnapshotTesting
 import Testing
@@ -57,6 +58,82 @@ struct TruncationTests {
 
   func typographicWidth(_ string: String, font: UIFont? = nil, width: CGFloat = 1000) -> CGFloat {
     return textFrame(string, font: font, width: width).layoutBounds.size.width
+  }
+
+  @Test
+  func startTruncationCrossesMultipleOpposingRuns() throws {
+    let frame = textFrame(
+      "أَوْ\u{2067}x\u{2069}ကြွေகொ\u{FE0F}ကြွေ 🏳️‍🌈",
+      font: .systemFont(ofSize: 22), width: 80, maxLineCount: 1, lastLineTruncationMode: .start)
+    let line = try #require(frame.lines.first)
+    #expect(line.width <= 80)
+    #expect(frame.truncatedAttributedString.string.hasPrefix("…"))
+    #expect(frame.truncatedAttributedString.string.hasSuffix("🏳️‍🌈"))
+  }
+
+  @Test(arguments: [CGFloat(50), 80])
+  func middleTruncationKeepsReorderedRunsContiguous(width: CGFloat) throws {
+    // The digits run left to right inside a right-to-left span. Removing only
+    // the digits can leave the Arabic text and emoji in the string but offscreen.
+    let text = NSAttributedString(
+      string: "ក្ស\u{200B}\u{200B}\u{2060}يّ👍🏼12\u{2067}x\u{2069}",
+      attributes: [.font: UIFont.systemFont(ofSize: 22), .ligature: 1])
+    let frame = textFrame(text, width: width, maxLineCount: 1, lastLineTruncationMode: .middle)
+    let line = try #require(frame.lines.first)
+    #expect(line.width <= width)
+    let visible = frame.truncatedAttributedString.string.unicodeScalars.filter {
+      !$0.properties.isDefaultIgnorableCodePoint
+    }
+    #expect(String(visible) == "ក្ស…x")
+  }
+
+  @Test(arguments: [NSWritingDirection.leftToRight, .rightToLeft])
+  func blankFirstParagraphCanDisplayOnlyTheTruncationToken(direction: NSWritingDirection) throws {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.baseWritingDirection = direction
+    let text = NSAttributedString(
+      string: "\nNext paragraph", attributes: [.font: font, .paragraphStyle: paragraph])
+    let frame = textFrame(text, width: 100, maxLineCount: 1)
+    let line = try #require(frame.lines.first)
+    #expect(frame.truncatedAttributedString.string == "…")
+    #expect(line.width == line.tokenWidth)
+    #expect(line.width > 0)
+  }
+
+  @Test
+  func startTruncationInheritsOnlyFromOmittedText() throws {
+    let font = UIFont.monospacedSystemFont(ofSize: 18, weight: .regular)
+    let text = NSMutableAttributedString(
+      string: "XXXXXXXXXX", attributes: [.font: font, .foregroundColor: UIColor.red])
+    // Force a second attribute run within the red omission.
+    text.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: NSRange(1..<2))
+    text.addAttribute(.foregroundColor, value: UIColor.blue, range: NSRange(8..<10))
+    let frame = textFrame(
+      text, width: 3.25 * typographicWidth("X", font: font), maxLineCount: 1,
+      lastLineTruncationMode: .start, truncationToken: NSAttributedString(string: "*"))
+    let token = try #require(frame.paragraphs[0].truncationToken)
+    #expect(frame.truncatedAttributedString.string == "*XX")
+    #expect(token.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor == .red)
+    #expect(!(token is NSMutableAttributedString))
+  }
+
+  @Test
+  func publishedTokenMatchesMeasuredLineWhenInheritedFontOscillates() throws {
+    let small = UIFont.monospacedSystemFont(ofSize: 16, weight: .regular)
+    let large = UIFont.monospacedSystemFont(ofSize: 32, weight: .regular)
+    let text = NSMutableAttributedString(string: "XXXXX", attributes: [.font: small])
+    for index in [1, 3] {
+      text.addAttribute(.font, value: large, range: NSRange(location: index, length: 1))
+    }
+    // A small token leaves room for two letters and inherits the large font.
+    // A large token leaves room for one letter and inherits the small font.
+    let frame = textFrame(
+      text, width: 5.25 * typographicWidth("X", font: small), maxLineCount: 1,
+      truncationToken: NSAttributedString(string: "XX"))
+    let token = try #require(frame.paragraphs[0].truncationToken)
+    let width = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(token), nil, nil, nil)
+    #expect(abs(frame.lines[0].tokenWidth - CGFloat(width)) < 0.001)
+    #expect(!(token is NSMutableAttributedString))
   }
 
   @Test

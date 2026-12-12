@@ -107,11 +107,11 @@ public:
   Type type() const { return type_; }
 
   bool completedLayout() const {
-    if (completedLayout_.load(std::memory_order_relaxed)) {
-      discard(completedLayout_.load(std::memory_order_acquire));
-      return true;
-    }
-    return false;
+    return completedLayout_.load(std::memory_order_acquire);
+  }
+
+  const LabelTextFrameInfo* completedLayoutInfo() const {
+    return completedLayout() ? &textFrameInfo_ : nullptr;
   }
 
   // \pre isMainThread()
@@ -179,6 +179,13 @@ protected:
 
   /// \pre shapedString && !textFrame && !links
   void createTextFrame(const STUCancellationFlag* __nullable cancellationFlag);
+
+  void updateLayoutGeometry() {
+    if (sizeOptions_) {
+      params_.shrinkSizeToFitTextBounds(textFrameInfo_.layoutBounds, sizeOptions_);
+    }
+    textFrameOriginInLayer_ = textFrame_ ? textFrameOriginInLayer(textFrameInfo_, params_) : CGPoint{};
+  }
 
 public:
   static auto dispatchAsync(__nonnull dispatch_queue_t queue,

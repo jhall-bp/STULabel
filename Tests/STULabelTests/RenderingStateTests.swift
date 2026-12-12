@@ -9,16 +9,16 @@ nonisolated private struct PreviewAccentTrait: UITraitDefinition {
 
 nonisolated private final class RenderingObservations: @unchecked Sendable {
   private let lock = NSLock()
-  private var values: [(scale: CGFloat, traits: UITraitCollection)] = []
+  private var values: [(scale: CGFloat, traits: UITraitCollection, linkColor: UIColor?)] = []
 
   func draw(_ parameters: STULabelDrawingBlockParameters) {
     lock.withLock {
-      values.append((abs(parameters.context.ctm.a), UITraitCollection.current))
+      values.append((abs(parameters.context.ctm.a), UITraitCollection.current, parameters.options?.overrideLinkColor))
     }
     parameters.draw()
   }
 
-  func take() -> [(scale: CGFloat, traits: UITraitCollection)] {
+  func take() -> [(scale: CGFloat, traits: UITraitCollection, linkColor: UIColor?)] {
     lock.withLock {
       let result = values
       values.removeAll()
@@ -134,6 +134,7 @@ struct RenderingStateTests {
     label.overrideUserInterfaceStyle = .dark
     label.traitOverrides[PreviewAccentTrait.self] = 7
     controller.view.addSubview(label)
+    label.tintColor = .red
     label.attributedText = NSAttributedString(
       string: "Link",
       attributes: [.font: UIFont.systemFont(ofSize: 20),
@@ -143,8 +144,17 @@ struct RenderingStateTests {
     label.layoutIfNeeded()
     label.layer.display()
     let sourceTraits = label.traitCollection
-    let preview = try #require(label.targetedPreview(for: label.links[0], dragItem: nil))
+    let link = label.links[0]
     _ = observations.take()
+
+    // Force layout for the next draw while the old link is still visible.
+    let pending = RenderingObservations()
+    label.text = "Replacement"
+    label.drawingBlock = { pending.draw($0) }
+    label.tintColor = .blue
+    label.traitOverrides[PreviewAccentTrait.self] = 11
+    try #require(label.links.count == 0)
+    let preview = try #require(label.targetedPreview(for: link, dragItem: nil))
 
     let ambientTraits = UITraitCollection {
       $0.userInterfaceStyle = .light
@@ -161,9 +171,11 @@ struct RenderingStateTests {
 
     let draws = observations.take()
     #expect(!draws.isEmpty)
+    #expect(pending.take().isEmpty)
     // UIKit's performAsCurrent may add private traits, so compare rendering dependencies
     // directly rather than requiring equality of the entire collection.
     for draw in draws {
+      #expect(draw.linkColor == .red)
       #expect(draw.traits.userInterfaceStyle == .dark)
       #expect(draw.traits[PreviewAccentTrait.self] == 7)
       #expect(draw.traits.displayScale == sourceTraits.displayScale)

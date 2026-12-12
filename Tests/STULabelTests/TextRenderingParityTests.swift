@@ -40,7 +40,19 @@ struct TextRenderingParityTests {
 
   @Test(arguments: [CGFloat(0), -3], FontTransform.allCases)
   func fontMatrixMatchesCoreTextAcrossDrawingPaths(strokeWidth: CGFloat, transform: FontTransform) throws {
-    let string = text(strokeWidth: strokeWidth, transform: transform)
+    try checkDrawingPaths(text(strokeWidth: strokeWidth, transform: transform))
+  }
+
+  @Test(arguments: ["A中BかなC", "A😃B🌎C", "AمرحباB"])
+  func substitutedRunFontsMatchCoreText(_ text: String) throws {
+    let font = try #require(UIFont(name: "HelveticaNeue", size: 24))
+    let string = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: UIColor.black])
+    let line = CTLineCreateWithAttributedString(string)
+    try #require(CFArrayGetCount(CTLineGetGlyphRuns(line)) > 1)
+    try checkDrawingPaths(string)
+  }
+
+  private func checkDrawingPaths(_ string: NSAttributedString) throws {
     let frame = STUTextFrame(
       STUShapedString(string, defaultBaseWritingDirection: .leftToRight),
       size: size, displayScale: 1)
@@ -58,7 +70,7 @@ struct TextRenderingParityTests {
       let options = STUTextFrame.DrawingOptions()
       if drawingPath == 1 { options.overrideTextColor = .black }
       if drawingPath == 2 {
-        options.highlightRange = STUTextRange(range: NSRange(0..<6), type: .rangeInOriginalString)
+        options.highlightRange = STUTextRange(range: NSRange(0..<min(6, string.length)), type: .rangeInOriginalString)
         options.highlightStyle = STUTextHighlightStyle { $0.textColor = .black }
       }
       let bounds = frame.imageBounds(frameOrigin: origin, displayScale: 1, options: options)

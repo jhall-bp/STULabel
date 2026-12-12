@@ -482,6 +482,9 @@ STUTextLinkArrayCopyWithShiftedTextFrameOrigin(const STUTextLinkArrayWithTextFra
   const STUTextLinkArrayWithOriginalTextFrameOrigin *__unsafe_unretained oldLinks;
   if ([oldArray isKindOfClass:textLinkArrayWithShiftedTextFrameOriginClass]) {
     oldLinks = down_cast<const STUTextLinkArrayWithShiftedTextFrameOrigin *>(oldArray)->_oldLinks;
+    // Moving back can reuse the original immutable links and their search table.
+    if (newTextFrameOrigin == oldLinks->_textFrameOrigin)
+      return [oldLinks copy];
   } else {
     STU_DEBUG_ASSERT([oldArray isKindOfClass:STUTextLinkArrayWithOriginalTextFrameOrigin.class]);
     oldLinks = down_cast<const STUTextLinkArrayWithOriginalTextFrameOrigin *>(oldArray);

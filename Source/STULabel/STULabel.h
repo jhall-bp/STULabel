@@ -301,6 +301,12 @@ NS_SWIFT_UI_ACTOR
 - (void)label:(STULabel *)label link:(STUTextLink *)link wasTappedAtPoint:(CGPoint)point;
 
 /// Asks the delegate for the context menu configuration for the specified link.
+///
+/// The label preserves an existing text selection. Otherwise it temporarily selects the
+/// selectable part of the link until the menu ends or the selection changes.
+/// If the displayed text frame was released and a new layout is pending, the delegate still
+/// receives the visible link, but the label omits the text preview and temporary selection.
+///
 /// @param label The label view.
 /// @param link The touched link.
 /// @param location The location of the interaction in the local coordinate system of the label.
