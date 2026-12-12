@@ -64,10 +64,10 @@ struct InitParams
 @package // fileprivate
   const STUTextFrameAccessibilityElement *__unsafe_unretained _textFrameElement;
   CGRect _boundsInTextFrame;
+  id _linkValue;
 @private
   UILabel *_uiLabel;
   id _accessibilityLabel;
-  id _linkValue;
   CGPathRef _path;
   UIAccessibilityTraits _accessibilityTraits;
   CGPoint _activationPoint;
@@ -505,7 +505,6 @@ createLinkRotorForAccessibilityContainer(const NSObject *container, Range<UInt> 
   _accessibilityContainer = view;
   _isAccessibilityElement = false; // Since this element has subelements.
   _frame = CGRect{clampPointInput(originInContainerSpace), CGSize{}};
-  _linkActivationHandler = linkActivationHandler;
   _displayScale = clampDisplayScaleInput(displayScale);
   _representsUntruncatedText = representUntruncatedText;
   _separatesParagraphs = separateParagraphs;
@@ -552,6 +551,10 @@ createLinkRotorForAccessibilityContainer(const NSObject *container, Range<UInt> 
   }
   stu_label::Rect<CGFloat> bounds = {};
   for (STUTextFrameAccessibilitySubelement *const subelement in elements) {
+    // The handler can own the entire frame. Only retain it for an activatable link,
+    // including links in the original text that were removed by truncation.
+    if (subelement->_linkValue && !_linkActivationHandler)
+      _linkActivationHandler = linkActivationHandler;
     bounds = bounds.convexHull(subelement.accessibilityFrameInContainerSpace);
   }
   _frame.size = CGSize{bounds.x.end, bounds.y.end};

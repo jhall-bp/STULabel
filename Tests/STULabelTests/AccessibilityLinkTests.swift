@@ -15,6 +15,68 @@ private final class AccessibilityLinkDelegate: NSObject, STULabelDelegate {
 @MainActor
 struct AccessibilityLinkTests {
   @Test
+  func plainAccessibilityElementsDoNotKeepReleasedFramesAlive() {
+    let label = STULabel(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
+    label.text = "Plain text"
+    label.layer.display()
+    weak var frame: STUTextFrame?
+    let element = autoreleasepool {
+      frame = label.textFrame.textFrame
+      let element = label.accessibilityElement
+      label.releasesTextFrameAfterRendering = true
+      return element
+    }
+    #expect(frame == nil)
+    #expect(label.accessibilityElement === element)
+  }
+
+  @Test
+  func wholeTextLinkActivatesAfterItsFrameIsReleased() throws {
+    let label = STULabel(frame: CGRect(x: 0, y: 0, width: 300, height: 60))
+    let delegate = AccessibilityLinkDelegate()
+    label.delegate = delegate
+    label.attributedText = NSAttributedString(string: "Custom", attributes: [.link: NSNumber(value: 42)])
+    weak var frame: STUTextFrame?
+    let element = try autoreleasepool {
+      // Publishing the displayed links also borrows the frame during display.
+      label.layer.display()
+      frame = label.textFrame.textFrame
+      let element = try #require(firstAccessibilitySubelement(of: label.accessibilityElement))
+      label.releasesTextFrameAfterRendering = true
+      return element
+    }
+    #expect(frame == nil)
+    #expect(element.accessibilityActivate())
+    #expect(delegate.activatedLink === label.links[0])
+  }
+
+  @Test
+  func unsupportedLinkWithoutADelegateDoesNotReportActivation() throws {
+    let label = STULabel(frame: CGRect(x: 0, y: 0, width: 300, height: 60))
+    label.attributedText = NSAttributedString(string: "Custom", attributes: [.link: NSNumber(value: 42)])
+    label.layer.display()
+    let element = try #require(firstAccessibilitySubelement(of: label.accessibilityElement))
+    #expect(!element.accessibilityActivate())
+  }
+
+  @Test
+  func paragraphSeparationCountsGraphemesInTheRepresentedText() {
+    let label = STULabel(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
+    label.maximumNumberOfLines = 0
+    label.accessibilityElementParagraphSeparationCharacterThreshold = 4
+    label.text = "A\n🇦🇺e\u{301}"
+    #expect(!label.accessibilityElement.separatesParagraphs)
+    label.text = "A\n🇦🇺e\u{301}B"
+    #expect(label.accessibilityElement.separatesParagraphs)
+
+    label.maximumNumberOfLines = 1
+    label.accessibilityElementRepresentsUntruncatedText = false
+    #expect(!label.accessibilityElement.separatesParagraphs)
+    label.accessibilityElementRepresentsUntruncatedText = true
+    #expect(label.accessibilityElement.separatesParagraphs)
+  }
+
+  @Test
   func dragDescriptorsFollowBothDragInteractionSetters() throws {
     let label = STULabel(frame: CGRect(x: 0, y: 0, width: 200, height: 50))
     label.attributedText = NSAttributedString(

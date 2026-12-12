@@ -32,6 +32,8 @@ NS_ASSUME_NONNULL_BEGIN
                               displayScale:(CGFloat)displayScale;
 /// Recreate a released frame only while its displayed layout is still current.
 - (nullable STUTextFrame *)stu_textFrameForDisplayedLinks:(STUTextLinkArray *)links;
+/// Respect the layer's frame release policy when building the accessibility tree.
+- (STUTextFrame *)stu_textFrameForAccessibility;
 
 @end
 

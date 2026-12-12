@@ -114,11 +114,11 @@ Int NSStringRef::copyRangesOfGraphemeClustersSkippingTrailingIgnorables(
   return count;
 }
 
-Int NSStringRef::countGraphemeClusters() const
+Int NSStringRef::countGraphemeClusters(Int limit) const
 {
   RegionalIndicatorRunCache cache;
   Int graphemeCount = 0;
-  for (Int i = 0, count = this->count(); i < count; i = endIndexOfGraphemeClusterAt(i, &cache)) {
+  for (Int i = 0; i < count() && graphemeCount < limit; i = endIndexOfGraphemeClusterAt(i, &cache)) {
     ++graphemeCount;
   }
   return graphemeCount;

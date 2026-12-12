@@ -164,7 +164,8 @@ public:
     return result;
   }
 
-  Int countGraphemeClusters() const STU_PURE;
+  /// Stops as soon as the count reaches the supplied limit.
+  Int countGraphemeClusters(Int limit = maxValue<Int>) const STU_PURE;
 
   /// Returns the grapheme cluster string ranges of the grapheme clusters overlapping the specified
   /// string range.

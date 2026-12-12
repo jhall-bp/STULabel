@@ -970,18 +970,16 @@ static STULabelBaselinesLayoutGuide *baselinesLayoutGuide(STULabel *__unsafe_unr
 - (STUTextFrameAccessibilityElement *)accessibilityElement
 {
   if (!_textFrameAccessibilityElement) {
-    STUTextFrame *const textFrame = _layer.textFrame;
-    bool separateParagraphs = true;
-    if (_accessibilityElementParagraphSeparationCharacterThreshold > 1) {
-      if (_accessibilityElementParagraphSeparationCharacterThreshold >= maxValue<Int32>) {
-        separateParagraphs = false;
-      } else {
-        NSString *const string = _bits.accessibilityElementRepresentsUntruncatedText
-                                     ? textFrame.originalAttributedString.string
-                                     : textFrame.truncatedAttributedString.string;
-        const Int n = NSStringRef{string}.countGraphemeClusters();
-        separateParagraphs = sign_cast(n) > _accessibilityElementParagraphSeparationCharacterThreshold;
-      }
+    STUTextFrame *const textFrame = [_layer stu_textFrameForAccessibility];
+    const size_t threshold = _accessibilityElementParagraphSeparationCharacterThreshold;
+    bool separateParagraphs = threshold <= 1;
+    if (threshold > 1 && threshold < maxValue<Int32>) {
+      NSString *const string = _bits.accessibilityElementRepresentsUntruncatedText
+                                   ? textFrame.originalAttributedString.string
+                                   : textFrame.truncatedAttributedString.string;
+      // UTF-16 length is an upper bound. Only longer strings need a grapheme walk.
+      const Int limit = sign_cast(threshold) + 1;
+      separateParagraphs = string.length > threshold && NSStringRef{string}.countGraphemeClusters(limit) == limit;
     }
     STUTextLinkArray *const links = _layer.links;
     const id<STULabelDelegate> delegate = _delegate;
@@ -990,19 +988,28 @@ static STULabelBaselinesLayoutGuide *baselinesLayoutGuide(STULabel *__unsafe_unr
     const bool isEnabled = _bits.isEnabled;
     STULabel *__weak weakSelf = self;
 
+    // A whole, untruncated frame has identical original and displayed UTF-16 ranges.
+    // Only retain a frame for the lifetime of the handler when it must translate ranges.
+    const auto *data = __STUTextFrameGetData(textFrame);
+    STUTextFrame *const mappingFrame =
+        data->rangeInOriginalStringIsFullString && !(data->flags & STUTextFrameIsTruncated) ? nil : textFrame;
     STUTextLinkRangePredicate const linkActivationHandler =
         !isEnabled ? (STUTextLinkRangePredicate)nil : ^bool(STUTextRange range, id linkValue, CGPoint point) {
           STULabel *const label = weakSelf;
           if (!label)
             return false;
           const bool isOriginalRange = range.type == STURangeInOriginalString;
-          const STUTextFrameRange frameRange = isOriginalRange
-              ? [textFrame rangeForRangeInOriginalString:range.range]
-              : [textFrame rangeForRangeInTruncatedString:range.range];
-          const NSRange originalRange = isOriginalRange
-              ? range.range : [textFrame rangeInOriginalStringForRange:frameRange];
-          const NSRange truncatedRange = isOriginalRange
-              ? STUTextFrameRangeGetRangeInTruncatedString(frameRange) : range.range;
+          NSRange originalRange = range.range;
+          NSRange truncatedRange = range.range;
+          if (mappingFrame) {
+            if (isOriginalRange) {
+              truncatedRange = STUTextFrameRangeGetRangeInTruncatedString(
+                  [mappingFrame rangeForRangeInOriginalString:originalRange]);
+            } else {
+              originalRange = [mappingFrame rangeInOriginalStringForRange:
+                  [mappingFrame rangeForRangeInTruncatedString:truncatedRange]];
+            }
+          }
           // Link identity survives origin-only moves; geometry belongs to the current layer.
           STUTextLink *link = [label.links linkMatchingAttributeValue:linkValue
                                                rangeInOriginalString:originalRange
@@ -1549,11 +1556,17 @@ static NSURL *__nullable urlLinkAttribute(STUTextLink *__unsafe_unretained link)
   if (!_bits.isEnabled)
     return false;
   if (_bits.delegateRespondsToLinkWasTapped) {
-    [_delegate label:self link:link wasTappedAtPoint:point];
-  } else if (NSURL *const url = urlLinkAttribute(link)) {
-    openURL(url);
+    const id<STULabelDelegate> delegate = _delegate;
+    if (!delegate)
+      return false;
+    [delegate label:self link:link wasTappedAtPoint:point];
+    return true;
   }
-  return true;
+  if (NSURL *const url = urlLinkAttribute(link)) {
+    openURL(url);
+    return true;
+  }
+  return false;
 }
 
 - (BOOL)gestureRecognizerShouldBegin:(UIGestureRecognizer *)gestureRecognizer

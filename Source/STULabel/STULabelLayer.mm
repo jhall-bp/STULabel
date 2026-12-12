@@ -978,10 +978,13 @@ public:
 
   STUTextFrame *textFrameForDisplayedLinks(STUTextLinkArray *links)
   {
-    if (!hasContent_ || links != links_)
-      return nil;
+    return hasContent_ && links == links_ ? temporaryTextFrame() : nil;
+  }
+
+  STUTextFrame *temporaryTextFrame()
+  {
     STUTextFrame *const frame = textFrame().unretained;
-    if (params_.releasesTextFrameAfterRendering && renderMode_ != LabelRenderMode::tiledSublayer)
+    if (hasContent_ && params_.releasesTextFrameAfterRendering && renderMode_ != LabelRenderMode::tiledSublayer)
       releaseTextFrames();
     return frame;
   }
@@ -2638,6 +2641,11 @@ STU_REENABLE_CLANG_WARNING
 - (STUTextFrame *)stu_textFrameForDisplayedLinks:(STUTextLinkArray *)links
 {
   return impl.textFrameForDisplayedLinks(links);
+}
+
+- (STUTextFrame *)stu_textFrameForAccessibility
+{
+  return impl.temporaryTextFrame();
 }
 
 - (STUTextFrame *)textFrame
