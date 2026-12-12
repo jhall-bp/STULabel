@@ -60,6 +60,33 @@ struct TruncationTests {
   }
 
   @Test
+  func startTruncationCrossesMultipleOpposingRuns() throws {
+    let frame = textFrame(
+      "أَوْ\u{2067}x\u{2069}ကြွေகொ\u{FE0F}ကြွေ 🏳️‍🌈",
+      font: .systemFont(ofSize: 22), width: 80, maxLineCount: 1, lastLineTruncationMode: .start)
+    let line = try #require(frame.lines.first)
+    #expect(line.width <= 80)
+    #expect(frame.truncatedAttributedString.string.hasPrefix("…"))
+    #expect(frame.truncatedAttributedString.string.hasSuffix("🏳️‍🌈"))
+  }
+
+  @Test(arguments: [CGFloat(50), 80])
+  func middleTruncationKeepsReorderedRunsContiguous(width: CGFloat) throws {
+    // The digits run left to right inside a right-to-left span. Removing only
+    // the digits can leave the Arabic text and emoji in the string but offscreen.
+    let text = NSAttributedString(
+      string: "ក្ស\u{200B}\u{200B}\u{2060}يّ👍🏼12\u{2067}x\u{2069}",
+      attributes: [.font: UIFont.systemFont(ofSize: 22), .ligature: 1])
+    let frame = textFrame(text, width: width, maxLineCount: 1, lastLineTruncationMode: .middle)
+    let line = try #require(frame.lines.first)
+    #expect(line.width <= width)
+    let visible = frame.truncatedAttributedString.string.unicodeScalars.filter {
+      !$0.properties.isDefaultIgnorableCodePoint
+    }
+    #expect(String(visible) == "ក្ស…x")
+  }
+
+  @Test
   func matchingLinkSplitByMiddleTruncation() throws {
     let text = NSAttributedString(
       string: "abcdefghijklmnopqrstuvwxyz", attributes: [.font: font, .link: "source"])
