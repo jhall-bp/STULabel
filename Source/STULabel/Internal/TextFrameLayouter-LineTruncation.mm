@@ -52,7 +52,11 @@ getAttributesThatApplyToWholeRangeIgnoringTrailingWhitespace(const NSAttributedS
   if (attributesRange.end < fullRange.end) {
     const NSStringRef &string = attributedString.string;
     TempVector<Range<Int>, 3> paraRangeVector;
-    paraRangeVector.append(Range{fullRange.start, firstParaTrailingWhitespaceIndex});
+    // Start and middle truncation can leave a visible suffix in this paragraph.
+    const Int firstEnd = min(fullRange.end, firstParaTrailingWhitespaceIndex);
+    if (fullRange.start < firstEnd) {
+      paraRangeVector.append(Range{fullRange.start, firstEnd});
+    }
     for (Int i = secondParaStartIndex; i < fullRange.end;) {
       const Int i3 = string.indexOfFirstUTF16CharWhere({i, fullRange.end}, isLineTerminator);
       const Int i2 = string.indexOfTrailingWhitespaceIn({i, i3});
@@ -188,7 +192,7 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
   CTLine *untruncatedLine = untruncatedRange.isEmpty()
                                 ? nullptr
                                 : CTTypesetterCreateLineWithOffset(typesetter_, untruncatedRange, lineHeadIndent_);
-  const Float64 untruncatedWidth = untruncatedLine ? typographicWidth(untruncatedLine) : 0;
+  const Float64 untruncatedWidth = typographicWidth(untruncatedLine);
   if (STU_UNLIKELY(untruncatedLine && untruncatedWidth == 0)) {
     CFRelease(untruncatedLine);
     untruncatedLine = nullptr;
@@ -207,12 +211,12 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
     truncationMode = kCTLineTruncationEnd;
   }
 
-  const NSArrayRef<CTRun *> untruncatedRuns = glyphRuns(untruncatedLine);
+  const auto untruncatedRuns = glyphRuns(untruncatedLine);
   const TruncatableTextLine truncatableTextLine = {
       .attributedString = attributedString_,
       .stringRange = untruncatedRange,
       .runs = untruncatedRuns,
-      .width = typographicWidth(untruncatedLine),
+      .width = untruncatedWidth,
       .isRightToLeftLine = untruncatedRuns.count() == 1   ? GlyphRunRef{untruncatedRuns[0]}.isRightToLeft()
                            : untruncatedRuns.count() == 0 ? para.baseWritingDirection != STUWritingDirectionLeftToRight
                                                           : GlyphRunRef{untruncatedRuns[0]}.stringRange().start >
@@ -245,7 +249,7 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
   STUWritingDirection tokenBaseWritingDirection{truncatableTextLine.isRightToLeftLine};
 
   CTLine *tokenLine = nullptr;
-  Float64 tokenWidth = -infinity<Float64>;
+  Float64 tokenWidth = 0;
 
   /// The excised range for which the tokenAttributes were computed. We use this to avoid
   /// recomputing the attributes when possible.
@@ -260,14 +264,13 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
   bool keepToken;
   bool keepUntruncated;
 
-  Int iterationCount = 0;
-  for (;;) {
-    NSAttributedString *const previousToken = token;
-    bool tokenIsMutable;
+  // Inheriting a different font can change the excision and hence the next font.
+  // Keep the immutable token and its measured line together even if they oscillate.
+  constexpr int maxTokenMeasurements = 3;
+  for (int pass = 1;; ++pass) {
+    NSAttributedString *candidate;
     if (!truncationToken) {
-      token = [[NSAttributedString alloc] initWithString:@"…" attributes:tokenAttributes];
-      // The NSMutableParagraphStyle.baseWritingDirection shouldn't matter for the ellipsis.
-      tokenIsMutable = false;
+      candidate = [[NSAttributedString alloc] initWithString:@"…" attributes:tokenAttributes];
     } else {
       NSMutableAttributedString *const mutableToken = [truncationToken mutableCopy];
       if (tokenAttributes) {
@@ -291,32 +294,20 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
         paraStyle = rtlStyle;
       }
       [mutableToken addAttribute:NSParagraphStyleAttributeName value:paraStyle range:NSRange(Range{0, tokenLength})];
-      token = mutableToken;
-      tokenIsMutable = true;
+      candidate = mutableToken;
     }
-    if (++iterationCount > 1) {
-      // If the attributedToken hasn't changed from the last iteration, we're done.
-      if ([previousToken isEqual:token] || iterationCount == 4)
+    if (tokenLine) {
+      if ([token isEqualToAttributedString:candidate])
         break;
       CFRelease(tokenLine);
     }
-    if (tokenIsMutable) {
-      token = [token copy];
-      tokenIsMutable = false;
-      discard(tokenIsMutable); // We won't actually read this value again.
-    }
+    token = truncationToken ? [candidate copy] : candidate;
     tokenLine = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)token);
     STU_ASSERT(tokenLine);
     const Float64 previousTokenWidth = tokenWidth;
     tokenWidth = typographicWidth(tokenLine);
-#if STU_DEBUG
-    STU_ASSERT(iterationCount != 1 || tokenWidth != previousTokenWidth);
-#else
-    // For static analysis tools.
-    STU_ASSUME(iterationCount != 1 || tokenWidth != previousTokenWidth);
-#endif
     // If the width didn't change, the truncation range and thus the attributes won't change either.
-    if (tokenWidth == previousTokenWidth)
+    if (pass > 1 && tokenWidth == previousTokenWidth)
       break;
     if (tokenWidth >= lineMaxWidth_) {
       rightPartXOffset = 0;
@@ -334,7 +325,7 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
         keepUntruncated = true;
         keepToken = false;
         lineWidth = untruncatedWidth;
-        leftPartWidth = line.width;
+        leftPartWidth = untruncatedWidth;
       }
     } else {
       keepUntruncated = true;
@@ -348,7 +339,8 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
         lineWidth = narrow_cast<Float32>(untruncatedWidth + tokenWidth);
         tokenBaseWritingDirection = para.baseWritingDirection;
         // We shouldn't have to adjust the kerning between the line and the token here.
-        if (para.baseWritingDirection == STUWritingDirectionLeftToRight) {
+        // An empty first line has no original runs on either side of the token.
+        if (!untruncatedLine || para.baseWritingDirection == STUWritingDirectionLeftToRight) {
           leftPartWidth = narrow_cast<Float32>(untruncatedWidth);
           rightPartXOffset = 0;
           leftPartEnd = rightPartStart = RunGlyphIndex{-1, -1};
@@ -380,7 +372,9 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
         rightPartStart = span.end;
       }
     }
-    if (!excisedRange.isEmpty() && excisedRange != tokenAttributesExcisedRange) {
+    if (pass == maxTokenMeasurements || excisedRange.isEmpty())
+      break;
+    if (excisedRange != tokenAttributesExcisedRange) {
       // For single character tokens we prefer the font most frequently occurring in the excised
       // glyph run range (which may differ from any font in the attributed string due to font
       // substitution). This way we get e.g. the ellipsis character from the Hiragino font when
@@ -400,7 +394,7 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
           attributedString_, font, excisedRange, para.rangeInOriginalString.start, end, maxEnd);
       tokenAttributesExcisedRange = excisedRange;
     }
-  } // for (;;)
+  }
 
   // Unfortunately, Clang's analysis currently can't handle the loop properly.
   STU_DISABLE_CLANG_WARNING("-Wconditional-uninitialized")

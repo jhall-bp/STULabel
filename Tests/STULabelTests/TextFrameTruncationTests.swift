@@ -1,5 +1,6 @@
 // Copyright 2018 Stephan Tolksdorf
 
+import CoreText
 import STULabel
 import SnapshotTesting
 import Testing
@@ -84,6 +85,55 @@ struct TruncationTests {
       !$0.properties.isDefaultIgnorableCodePoint
     }
     #expect(String(visible) == "ក្ស…x")
+  }
+
+  @Test(arguments: [NSWritingDirection.leftToRight, .rightToLeft])
+  func blankFirstParagraphCanDisplayOnlyTheTruncationToken(direction: NSWritingDirection) throws {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.baseWritingDirection = direction
+    let text = NSAttributedString(
+      string: "\nNext paragraph", attributes: [.font: font, .paragraphStyle: paragraph])
+    let frame = textFrame(text, width: 100, maxLineCount: 1)
+    let line = try #require(frame.lines.first)
+    #expect(frame.truncatedAttributedString.string == "…")
+    #expect(line.width == line.tokenWidth)
+    #expect(line.width > 0)
+  }
+
+  @Test
+  func startTruncationInheritsOnlyFromOmittedText() throws {
+    let font = UIFont.monospacedSystemFont(ofSize: 18, weight: .regular)
+    let text = NSMutableAttributedString(
+      string: "XXXXXXXXXX", attributes: [.font: font, .foregroundColor: UIColor.red])
+    // Force a second attribute run within the red omission.
+    text.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: NSRange(1..<2))
+    text.addAttribute(.foregroundColor, value: UIColor.blue, range: NSRange(8..<10))
+    let frame = textFrame(
+      text, width: 3.25 * typographicWidth("X", font: font), maxLineCount: 1,
+      lastLineTruncationMode: .start, truncationToken: NSAttributedString(string: "*"))
+    let token = try #require(frame.paragraphs[0].truncationToken)
+    #expect(frame.truncatedAttributedString.string == "*XX")
+    #expect(token.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor == .red)
+    #expect(!(token is NSMutableAttributedString))
+  }
+
+  @Test
+  func publishedTokenMatchesMeasuredLineWhenInheritedFontOscillates() throws {
+    let small = UIFont.monospacedSystemFont(ofSize: 16, weight: .regular)
+    let large = UIFont.monospacedSystemFont(ofSize: 32, weight: .regular)
+    let text = NSMutableAttributedString(string: "XXXXX", attributes: [.font: small])
+    for index in [1, 3] {
+      text.addAttribute(.font, value: large, range: NSRange(location: index, length: 1))
+    }
+    // A small token leaves room for two letters and inherits the large font.
+    // A large token leaves room for one letter and inherits the small font.
+    let frame = textFrame(
+      text, width: 5.25 * typographicWidth("X", font: small), maxLineCount: 1,
+      truncationToken: NSAttributedString(string: "XX"))
+    let token = try #require(frame.paragraphs[0].truncationToken)
+    let width = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(token), nil, nil, nil)
+    #expect(abs(frame.lines[0].tokenWidth - CGFloat(width)) < 0.001)
+    #expect(!(token is NSMutableAttributedString))
   }
 
   @Test
