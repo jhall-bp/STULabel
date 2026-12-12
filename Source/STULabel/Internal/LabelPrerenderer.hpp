@@ -20,7 +20,6 @@ class LabelPrerenderer final : public LabelTextShapingAndLayoutAndRenderTask,
   bool stringIsEmpty_;
   bool hasShapedString_{};
   bool hasLayoutInfo_{};
-  bool hasTextFrame_{};
   bool fontIsExplicit_{};
   bool textFrameOptionsIsPrivate_{};
   bool contentInsetsAreDirectional_{};
@@ -68,15 +67,18 @@ private:
 
   void freeze() {
     checkNotFrozen();
+    params_.freezeDrawingOptions();
     isFrozen_ = true;
   }
 
   void invalidateShapedString() {
     if (hasShapedString_) {
-      invalidateShapedString_slowPath();
+      shapedString_ = nil;
+      hasShapedString_ = false;
     }
+    // An empty string can have a measured layout without ever being shaped.
+    invalidateLayout();
   }
-  void invalidateShapedString_slowPath();
 
   void layout();
 
@@ -131,17 +133,18 @@ public:
   Unretained<STUShapedString* __nonnull> shapedString() {
     if (!hasShapedString_) {
       checkNotFrozen();
-      createShapedString(nullptr);
+      if (!stringIsEmpty_) {
+        createShapedString(nullptr);
+      }
       hasShapedString_ = true;
-    } else if (stringIsEmpty_) {
-      return emptyShapedString(params_.defaultBaseWritingDirection);
     }
-    return shapedString_;
+    return stringIsEmpty_ ? emptyShapedString(params_.defaultBaseWritingDirection).unretained
+                          : shapedString_;
   }
 
   void setShapedString(STUShapedString* __unsafe_unretained __nullable stuShapedString) {
     checkNotFrozen();
-    if (stuShapedString == shapedString_) return;
+    if (stuShapedString == shapedString_ && (stuShapedString || stringIsEmpty_)) return;
     shapedString_ = stuShapedString;
     invalidateLayout();
     if (stuShapedString) {
@@ -173,9 +176,13 @@ private:
     size_ = clampSizeInput(size);
     contentInsets_ = clampNonNegativeEdgeInsetsInput(contentInsets);
     params_.setSizeAndEdgeInsets(size_, contentInsets_);
-    if (textFrame_) {
+    if (hasLayoutInfo_) {
       if (textFrameInfo_.isValidForSize(params_.maxTextFrameSize(), params_.displayScale())) {
-        textFrameOriginInLayer_ = textFrameOriginInLayer(textFrameInfo_, params_);
+        const CGPoint previousOrigin = textFrameOriginInLayer_;
+        updateLayoutGeometry();
+        if (links_ && previousOrigin != textFrameOriginInLayer_) {
+          links_ = STUTextLinkArrayCopyWithShiftedTextFrameOrigin(links_, textFrameOriginInLayer_);
+        }
       } else {
         invalidateLayout();
       }
@@ -344,10 +351,12 @@ public:
     return links_ ?: emptySTUTextLinkArray();
   }
 
-  bool hasTextFrame() const { return hasTextFrame_; }
+  bool hasTextFrame() const {
+    return hasLayoutInfo_ && (!isFrozen_ || !params_.releasesTextFrameAfterRendering);
+  }
 
   Unretained<STUTextFrame* __nonnull> textFrame() {
-    if (!hasTextFrame_) {
+    if (!hasTextFrame()) {
       layout();
     }
     return stringIsEmpty_ ? emptySTUTextFrame().unretained : textFrame_;
@@ -368,17 +377,14 @@ public:
   void render() {
     if (!hasLayoutInfo_) {
       layout();
-    } else {
-      checkNotFrozen();
     }
+    freeze();
     if (!stringIsEmpty_) {
       renderImage(nullptr);
       releaseLayoutAfterRendering();
       hasShapedString_ = !params_.releasesShapedStringAfterRendering;
-      hasTextFrame_ = !params_.releasesTextFrameAfterRendering;
     }
     isFinished_ = true;
-    freeze();
   }
 
   void renderAsyncOnQueue(__nullable dispatch_queue_t queue) {
@@ -393,23 +399,15 @@ public:
   template <typename Scheduler>
     requires (isCallable<Scheduler, void(void*, void(*)(void*))>)
   void renderUsingScheduler(Scheduler&& scheduler) {
-    if (stringIsEmpty_ && !hasLayoutInfo_) {
-      layout();
+    if (stringIsEmpty_) {
+      // No worker will deliver this result. Finish before a layer can register as a waiter.
+      return render();
     }
     freeze();
-    if (stringIsEmpty_) return;
-    dispatch_function_t function;
-    if (!hasShapedString_) {
-      function = LabelTextShapingAndLayoutAndRenderTask::run;
-    } else {
-      if (!hasTextFrame_) {
-        function = LabelLayoutAndRenderTask::run;
-      } else {
-        function = LabelRenderTask::run;
-        hasTextFrame_ = !params_.releasesTextFrameAfterRendering;
-      }
-      hasShapedString_ = !params_.releasesShapedStringAfterRendering;
-    }
+    const dispatch_function_t function = hasLayoutInfo_ ? LabelRenderTask::run
+        : hasShapedString_ ? LabelLayoutAndRenderTask::run
+                           : LabelTextShapingAndLayoutAndRenderTask::run;
+    hasShapedString_ &= !params_.releasesShapedStringAfterRendering;
     referers_.store(Referers::layerOrPrerenderer | Referers::task, std::memory_order_relaxed);
     std::forward<Scheduler>(scheduler)(this, function);
   }

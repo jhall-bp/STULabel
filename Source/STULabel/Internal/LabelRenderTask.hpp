@@ -180,6 +180,13 @@ protected:
   /// \pre shapedString && !textFrame && !links
   void createTextFrame(const STUCancellationFlag* __nullable cancellationFlag);
 
+  void updateLayoutGeometry() {
+    if (sizeOptions_) {
+      params_.shrinkSizeToFitTextBounds(textFrameInfo_.layoutBounds, sizeOptions_);
+    }
+    textFrameOriginInLayer_ = textFrame_ ? textFrameOriginInLayer(textFrameInfo_, params_) : CGPoint{};
+  }
+
 public:
   static auto dispatchAsync(__nonnull dispatch_queue_t queue,
                             LabelLayer& label,

@@ -13,6 +13,107 @@ private final class SharedPrerenderDisplayDelegate: NSObject, STULabelLayerDeleg
 
 @MainActor
 struct SharedPrerendererLifecycleTests {
+  private let size = CGSize(width: 240, height: 80)
+
+  @Test
+  func replacingMeasuredEmptyTextInvalidatesLayoutWithoutNeedingAShapedString() {
+    let prerenderer = STULabelPrerenderer(traitCollection: .current)
+    prerenderer.setSize(size, contentInsets: .zero)
+    #expect(prerenderer.layoutInfo.lineCount == 0)
+    #expect(!prerenderer.hasShapedText)
+
+    prerenderer.attributedText = NSAttributedString(string: "New content")
+    #expect(!prerenderer.hasLayoutInfo)
+    #expect(!prerenderer.hasTextFrame)
+    #expect(!prerenderer.tryGet(sizeThatFits: nil, layoutInfo: nil))
+    #expect(prerenderer.layoutInfo.lineCount == 1)
+    #expect(prerenderer.textFrame.originalAttributedString.string == "New content")
+  }
+
+  @Test
+  func emptyShapedTextReflectsTheCurrentInput() {
+    let prerenderer = STULabelPrerenderer(traitCollection: .current)
+    #expect(prerenderer.shapedText.length == 0)
+    prerenderer.attributedText = NSAttributedString(string: "Text")
+    #expect(prerenderer.shapedText.length == 4)
+    prerenderer.attributedText = nil
+    #expect(prerenderer.shapedText.length == 0)
+  }
+
+  @Test(arguments: [false, true])
+  func emptyAsyncRenderFinishesWithoutAWorker(premeasure: Bool) {
+    let layer = STULabelLayer()
+    let delegate = SharedPrerenderDisplayDelegate()
+    layer.labelLayerDelegate = delegate
+    layer.displaysAsynchronously = true
+    weak var released: STULabelPrerenderer?
+    autoreleasepool {
+      let prerenderer = STULabelPrerenderer(traitCollection: .current)
+      released = prerenderer
+      prerenderer.setSize(size, contentInsets: .zero)
+      if premeasure { _ = prerenderer.sizeThatFits }
+      prerenderer.render(scheduler: { _, _ in Issue.record("Empty content scheduled a worker") })
+      #expect(prerenderer.isFrozen)
+      layer.configure(with: prerenderer)
+    }
+    #expect(delegate.displayCount == 1)
+    #expect(released == nil)
+    #expect(layer.layoutInfo.lineCount == 0)
+  }
+
+  @Test
+  func shrinkToFitUsesTheRequestedConstraintsForEveryLayout() {
+    let prerenderer = STULabelPrerenderer(traitCollection: .current)
+    let fresh = STULabelPrerenderer(traitCollection: .current)
+    for renderer in [prerenderer, fresh] {
+      renderer.setMaxWidth(size.width, maxHeight: size.height, contentInsets: .zero)
+      renderer.maximumNumberOfLines = 0
+    }
+    prerenderer.attributedText = NSAttributedString(string: "i")
+    let firstSize = prerenderer.sizeThatFits
+    let replacement = NSAttributedString(string: "A much wider first line\nSecond line")
+    prerenderer.attributedText = replacement
+    fresh.attributedText = replacement
+    #expect(prerenderer.sizeThatFits.width > firstSize.width)
+    #expect(prerenderer.sizeThatFits == fresh.sizeThatFits)
+    #expect(prerenderer.layoutInfo.lineCount == fresh.layoutInfo.lineCount)
+  }
+
+  @Test
+  func movingReusableLayoutAlsoMovesLinksAndRefitsTheLayer() throws {
+    let prerenderer = STULabelPrerenderer(traitCollection: .current)
+    prerenderer.userInterfaceLayoutDirection = .leftToRight
+    prerenderer.setSize(size, contentInsets: .zero)
+    prerenderer.attributedText = NSAttributedString(string: "Link", attributes: [.link: "link"])
+    let frame = prerenderer.textFrame
+    try #require(prerenderer.links.count == 1)
+    let originalLink = prerenderer.links[0]
+    let originalBounds = originalLink.bounds
+    let insets = UIEdgeInsets(top: 5, left: 12, bottom: 0, right: 0)
+    prerenderer.setMaxWidth(size.width, maxHeight: size.height, contentInsets: insets)
+    #expect(prerenderer.textFrame === frame)
+    #expect(prerenderer.links[0].bounds == originalBounds.offsetBy(dx: 12, dy: 5))
+    prerenderer.setSize(size, contentInsets: .zero)
+    #expect(prerenderer.links[0] === originalLink)
+    prerenderer.setMaxWidth(size.width, maxHeight: size.height, contentInsets: insets)
+    let layer = STULabelLayer()
+    prerenderer.render()
+    layer.configure(with: prerenderer)
+    #expect(layer.bounds.size == prerenderer.sizeThatFits)
+    #expect(layer.links[0].bounds == prerenderer.links[0].bounds)
+  }
+
+  @Test
+  func fittingPreservesUnclippedSizeForOversizedInsets() {
+    let renderer = STULabelPrerenderer(traitCollection: .current)
+    let insets = UIEdgeInsets(top: 12, left: 20, bottom: 12, right: 20)
+    renderer.setMaxWidth(10, maxHeight: 1, contentInsets: insets)
+    #expect(renderer.sizeThatFits == CGSize(width: 40, height: 24))
+    var result = CGSize.zero
+    #expect(renderer.tryGet(sizeThatFits: &result, layoutInfo: nil))
+    #expect(result == renderer.sizeThatFits)
+  }
+
   @Test
   func completedSharedPrerenderDoesNotKeepPreviousWaitersWhenLayerIsReused() async throws {
     let firstLayer = STULabelLayer()

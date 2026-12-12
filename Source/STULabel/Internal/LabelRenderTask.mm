@@ -63,10 +63,7 @@ void LabelLayoutAndRenderTask::createTextFrame(const STUCancellationFlag *__null
     if (!textFrame_) return;
     const TextFrame &textFrame = textFrameRef(textFrame_);
     textFrameInfo_ = labelTextFrameInfo(textFrame, params_.verticalAlignment, params_.displayScale());
-    if (sizeOptions_) {
-      params_.shrinkSizeToFitTextBounds(textFrameInfo_.layoutBounds, sizeOptions_);
-    }
-    textFrameOriginInLayer_ = textFrameOriginInLayer(textFrameInfo_, params_);
+    updateLayoutGeometry();
     if ((textFrameInfo_.flags & STUTextFrameHasLink) && type_ == Type::prerender) {
       links_ = STUTextLinkArrayCreateWithTextFrameOriginAndDisplayScale(
           textFrame, textFrameOriginInLayer_, TextFrameScaleAndDisplayScale{textFrame, params_.displayScale()});
