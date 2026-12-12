@@ -516,12 +516,10 @@ Rect<CGFloat> FontFaceGlyphBoundsCache::boundingRect(const CGFloat fontSize,
                                                      const ArrayRef<const CGGlyph> glyphs,
                                                      const CGPoint *const positions)
 {
-  /// The scanGlyphs function fills this vector with the glyph array indices of the glyphs
-  /// whose bounds haven't yet been cached. If the same glyph occurs more than once, the index for
-  /// every occurance other than the first is inverted, i.e. multiplied by -1.
-  TempVector<Int32> remaining{freeCapacityInCurrentThreadLocalAllocatorBuffer};
+  // Skip the thread-local allocator on a cache hit. Negative indices mark duplicate misses.
+  Optional<TempVector<Int32>> misses;
 
-  /// The number of different remaining glyphs, which may be less than remaining.count().
+  // Count distinct glyphs so Core Text measures each one only once.
   Int newGlyphCount = 0;
 
   STU_DEBUG_ASSERT(!isAppleColorEmoji_ || fontSize == pool_.fontFace.appleColorEmojiSize);
@@ -572,7 +570,9 @@ Rect<CGFloat> FontFaceGlyphBoundsCache::boundingRect(const CGFloat fontSize,
         } else {
           // We don't yet have cached bounds for this glyph.
           newGlyphCount += result.inserted;
-          remaining.append(result.inserted ? narrow_cast<Int32>(i) : -narrow_cast<Int32>(i));
+          if (!misses)
+            misses.emplace(freeCapacityInCurrentThreadLocalAllocatorBuffer);
+          misses->append(result.inserted ? narrow_cast<Int32>(i) : -narrow_cast<Int32>(i));
         }
       }
     };
@@ -582,8 +582,9 @@ Rect<CGFloat> FontFaceGlyphBoundsCache::boundingRect(const CGFloat fontSize,
       scanGlyphs(floatBoundsByGlyphIndex_, floatPlaceholder);
     }
   }
-  remaining.trimFreeCapacity();
-  if (STU_UNLIKELY(!remaining.isEmpty())) {
+  if (STU_UNLIKELY(misses)) {
+    auto &remaining = *misses;
+    remaining.trimFreeCapacity();
     // Fetch the bounds for the non-duplicate new glyphs.
     TempArray<CGRect> newBounds{uninitialized, Count{newGlyphCount}, remaining.allocator()};
     TempArray<CGGlyph> newGlyphs{uninitialized, Count{newGlyphCount}, remaining.allocator()};
