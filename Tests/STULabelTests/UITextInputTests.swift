@@ -804,6 +804,10 @@ struct UITextInputTests {
                   y: cluster.bounds.midY)
                 let position = try #require(input.closestPosition(to: point))
                 let caret = input.caretRect(for: position)
+                let hit = try #require(input.characterRange(at: point))
+                let hitStart = input.offset(from: input.beginningOfDocument, to: hit.start)
+                let hitLength = input.offset(from: hit.start, to: hit.end)
+                #expect(NSRange(location: hitStart, length: hitLength) == cluster.range.rangeInTruncatedString)
                 let expectedX = fraction < 0.5 ? cluster.bounds.minX : cluster.bounds.maxX
                 #expect(
                   abs(caret.midX - expectedX) < 0.01,
@@ -966,6 +970,20 @@ struct UITextInputTests {
   }
 
   @Test
+  func verticalMovementKeepsTheStartingColumnAcrossShortLines() throws {
+    let input: any UITextInput = label(
+      with: "abcdefghij\nx\nabcdefghij", size: CGSize(width: 220, height: 120))
+    let top = try #require(input.position(from: input.beginningOfDocument, offset: 8))
+    let bottom = try #require(input.position(from: input.endOfDocument, offset: -2))
+    let down = try #require(input.position(from: top, in: .down, offset: 2))
+    let up = try #require(input.position(from: bottom, in: .up, offset: 2))
+    #expect(input.caretRect(for: down) == input.caretRect(for: bottom))
+    #expect(input.caretRect(for: up) == input.caretRect(for: top))
+    #expect(input.position(from: top, in: .down, offset: .max) == nil)
+    #expect(input.position(from: bottom, in: .up, offset: .max) == nil)
+  }
+
+  @Test
   func `Vertical movement uses the visual line at soft wraps`() throws {
     for text in ["abcdefghijklmno", "אבגדהוזחטיכלמנס"] {
       let label = label(with: text, size: CGSize(width: 45, height: 200))
@@ -984,6 +1002,8 @@ struct UITextInputTests {
       #expect(input.position(from: endOfFirstLine, in: .up, offset: 1) == nil)
 
       let collapsed = try #require(input.textRange(from: startOfSecondLine, to: endOfFirstLine))
+      let positionWithinRange = try #require(input.position)
+      #expect(positionWithinRange(collapsed, 0) == endOfFirstLine)
       input.selectedTextRange = collapsed
       #expect(label.selectionAffinity == .backward)
       #expect(input.firstRect(for: collapsed) == input.caretRect(for: endOfFirstLine))
@@ -1680,6 +1700,25 @@ struct UITextInputTests {
         #expect(input.offset(from: beginning, to: position) == expectedOffset)
       }
       #expect(input.position(from: position, in: direction, offset: 1) == nil)
+    }
+  }
+
+  @Test(arguments: ["لا \u{200D}abc", "يّ\u{200D}abc", "abc אבג\u{200D}"])
+  func zeroWidthJoinersAtBidiBoundariesDoNotExpandHitAreas(_ text: String) throws {
+    let label = label(with: text, size: CGSize(width: 240, height: 60))
+    let input: any UITextInput = label
+    let frame = label.textFrame
+    let bounds = input.firstRect(for: try #require(documentRange(for: input)))
+    // Exercise the same cached path UIKit takes when dragging a selection.
+    _ = input.caretRect(for: input.beginningOfDocument)
+    for x in stride(from: bounds.minX + 0.5, to: bounds.maxX, by: 2) {
+      let point = CGPoint(x: x, y: bounds.midY)
+      let cluster = frame.rangeOfGraphemeCluster(closestTo: point, ignoringTrailingWhitespace: true)
+      let hit = try #require(input.characterRange(at: point))
+      let range = NSRange(
+        location: input.offset(from: input.beginningOfDocument, to: hit.start),
+        length: input.offset(from: hit.start, to: hit.end))
+      #expect(range == cluster.range.rangeInTruncatedString)
     }
   }
 

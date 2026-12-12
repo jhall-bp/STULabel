@@ -12,11 +12,9 @@
 
 using stu_label::lineEndExcludingTerminator;
 
-@interface STULabelTextInputPosition : UITextPosition <NSCopying> {
-@private
-  NSUInteger _index;
-  UITextStorageDirection _affinity;
-}
+// MARK: - Immutable UIKit values
+
+@interface STULabelTextInputPosition : UITextPosition <NSCopying>
 @property (nonatomic, readonly) NSUInteger index;
 @property (nonatomic, readonly) UITextStorageDirection affinity;
 - (instancetype)initWithIndex:(NSUInteger)index affinity:(UITextStorageDirection)affinity;
@@ -30,14 +28,6 @@ using stu_label::lineEndExcludingTerminator;
     _affinity = affinity;
   }
   return self;
-}
-- (NSUInteger)index
-{
-  return _index;
-}
-- (UITextStorageDirection)affinity
-{
-  return _affinity;
 }
 - (id)copyWithZone:(NSZone *__unused)zone
 {
@@ -55,68 +45,53 @@ using stu_label::lineEndExcludingTerminator;
 }
 @end
 
-@interface STULabelTextInputRange : UITextRange <NSCopying> {
-@private
-  STULabelTextInputPosition *_startPosition;
-  STULabelTextInputPosition *_endPosition;
-}
-@property (nonatomic, readonly) STULabelTextInputPosition *startPosition;
-@property (nonatomic, readonly) STULabelTextInputPosition *endPosition;
+@interface STULabelTextInputRange : UITextRange <NSCopying>
+@property (nonatomic, strong, readonly) STULabelTextInputPosition *start;
+@property (nonatomic, strong, readonly) STULabelTextInputPosition *end;
 - (instancetype)initWithStart:(STULabelTextInputPosition *)start end:(STULabelTextInputPosition *)end;
 @end
 
 @implementation STULabelTextInputRange
+@synthesize start = _start, end = _end;
+
 - (instancetype)initWithStart:(STULabelTextInputPosition *)start end:(STULabelTextInputPosition *)end
 {
   if ((self = [super init])) {
-    _endPosition = [end copy];
+    _end = end;
     // A collapsed range has one visual caret even when its endpoints arrive
     // with different affinities at a soft wrap or a bidirectional boundary.
-    _startPosition = start.index == end.index ? _endPosition : [start copy];
+    _start = start.index == end.index ? _end : start;
   }
   return self;
 }
-- (UITextPosition *)start
-{
-  return _startPosition;
-}
-- (UITextPosition *)end
-{
-  return _endPosition;
-}
 - (BOOL)isEmpty
 {
-  return _startPosition == _endPosition;
+  return _start == _end;
 }
 - (id)copyWithZone:(NSZone *__unused)zone
 {
   return self;
 }
-- (STULabelTextInputPosition *)startPosition
-{
-  return _startPosition;
-}
-- (STULabelTextInputPosition *)endPosition
-{
-  return _endPosition;
-}
 - (BOOL)isEqual:(id)object
 {
   return [object isKindOfClass:STULabelTextInputRange.class] &&
-         [_startPosition isEqual:((STULabelTextInputRange *)object)->_startPosition] &&
-         [_endPosition isEqual:((STULabelTextInputRange *)object)->_endPosition];
+         [_start isEqual:((STULabelTextInputRange *)object)->_start] &&
+         [_end isEqual:((STULabelTextInputRange *)object)->_end];
 }
 - (NSUInteger)hash
 {
-  return _startPosition.hash ^ (_endPosition.hash * 0x9e3779b9u);
+  return _start.hash ^ (_end.hash * 0x9e3779b9u);
 }
 @end
+
+// MARK: - Displayed text
 
 @interface STULabelTextInputDocument : NSObject {
 @public
   std::unique_ptr<stu_label::TextInputCaretCache> _carets;
 }
 
+@property (nonatomic, readonly) NSUInteger length;
 @property (nonatomic, strong, readonly) STUTextFrame *textFrame;
 @property (nonatomic, copy, readonly) NSString *string;
 @property (nonatomic, strong, readonly) STUTextLinkArray *links;
@@ -140,6 +115,11 @@ using stu_label::lineEndExcludingTerminator;
     _links = label.links;
   }
   return self;
+}
+
+- (NSUInteger)length
+{
+  return __STUTextFrameGetData(_textFrame)->truncatedStringLength;
 }
 
 @end
@@ -222,12 +202,8 @@ using stu_label::lineEndExcludingTerminator;
 }
 @end
 
-static STU_INLINE STULabelTextInputPosition *textPosition(NSUInteger index)
-{
-  return [[STULabelTextInputPosition alloc] initWithIndex:index affinity:UITextStorageDirectionForward];
-}
-
-static STU_INLINE STULabelTextInputPosition *textPosition(NSUInteger index, UITextStorageDirection affinity)
+static STU_INLINE STULabelTextInputPosition *
+textPosition(NSUInteger index, UITextStorageDirection affinity = UITextStorageDirectionForward)
 {
   return [[STULabelTextInputPosition alloc] initWithIndex:index affinity:affinity];
 }
@@ -240,35 +216,26 @@ static STU_INLINE STULabelTextInputRange *textRange(NSRange range)
 
 static STU_INLINE NSRange stringRange(STULabelTextInputRange *range)
 {
-  const NSUInteger start = range.startPosition.index;
-  return NSMakeRange(start, range.endPosition.index - start);
+  const NSUInteger start = range.start.index;
+  return NSMakeRange(start, range.end.index - start);
 }
 
-UITextRange *STULabelTextInputRangeForLink(STUTextLink *link)
-{
-  return textRange(link.rangeInTruncatedString);
-}
-
-static STULabelTextInputPosition *validTextPosition(UITextPosition *position, NSString *string)
+// Positions are values. A position from a previous frame remains valid only
+// while its UTF-16 offset still fits the displayed document.
+static STULabelTextInputPosition *validTextPosition(UITextPosition *position, STULabelTextInputDocument *document)
 {
   if (![position isKindOfClass:STULabelTextInputPosition.class])
     return nil;
   STULabelTextInputPosition *const p = (STULabelTextInputPosition *)position;
-  if (p.index > string.length)
-    return nil;
-  return p;
+  return p.index <= document.length ? p : nil;
 }
 
-static STULabelTextInputRange *validTextRange(UITextRange *range, NSString *string)
+static STULabelTextInputRange *validTextRange(UITextRange *range, STULabelTextInputDocument *document)
 {
   if (![range isKindOfClass:STULabelTextInputRange.class])
     return nil;
   STULabelTextInputRange *const r = (STULabelTextInputRange *)range;
-  STULabelTextInputPosition *const start = validTextPosition(r.startPosition, string);
-  STULabelTextInputPosition *const end = validTextPosition(r.endPosition, string);
-  if (!start || !end || start.index > end.index)
-    return nil;
-  return r;
+  return r.start.index <= r.end.index && r.end.index <= document.length ? r : nil;
 }
 
 static STU_INLINE STULabelTextInteraction *textInteraction(STULabel *self)
@@ -287,12 +254,12 @@ static STULabelTextInputRange *selectableRange(STULabelTextInputRange *requested
   const TextFrame &frame = textFrameRef(textFrame);
   if ((frame.flags & flags) != flags)
     return requested;
-  NSUInteger start = requested.startPosition.index;
-  const NSUInteger end = requested.endPosition.index;
+  NSUInteger start = requested.start.index;
+  const NSUInteger end = requested.end.index;
   const auto clippedRange = [&](NSUInteger clippedEnd) {
     // Retain the visual affinity of each endpoint that survives clipping.
-    auto *const first = start == requested.startPosition.index ? requested.startPosition : textPosition(start);
-    auto *const last = clippedEnd == end ? requested.endPosition : textPosition(clippedEnd, UITextStorageDirectionBackward);
+    auto *const first = start == requested.start.index ? requested.start : textPosition(start);
+    auto *const last = clippedEnd == end ? requested.end : textPosition(clippedEnd, UITextStorageDirectionBackward);
     return [[STULabelTextInputRange alloc] initWithStart:first end:last];
   };
   const auto &first = frame.paragraph(frame.index(IndexInTruncatedString{start}));
@@ -318,7 +285,12 @@ static STULabelTextInputRange *selectableRange(STULabelTextInputRange *requested
         return nil;
     }
   }
-  return start == requested.startPosition.index ? requested : clippedRange(end);
+  return start == requested.start.index ? requested : clippedRange(end);
+}
+
+UITextRange *STULabelTextInputRangeForLink(STUTextLink *link)
+{
+  return textRange(link.rangeInTruncatedString);
 }
 
 static STULabelTextInputDocument *textInputDocument(STULabel *self)
@@ -339,37 +311,55 @@ static STULabelTextInputRange *selectedTextRange(STULabel *self)
   return [self stu_textInteractionCreatingIfNeeded:false].stu_document.selectedTextRange;
 }
 
-static STUTextFrameGraphemeClusterRange clusterAtX(STULabelTextInputDocument *document,
-                                                   const STUTextFrameLine *line, CGFloat x)
+// MARK: - Text frame geometry
+
+static CGFloat lineOffset(STULabelTextInputDocument *document, const STUTextFrameLine *line, CGFloat x)
+{
+  return (x - document.frameOrigin.x) / __STUTextFrameGetData(document.textFrame)->textScaleFactor - line->originX;
+}
+
+static NSRange characterRangeAtPoint(STULabelTextInputDocument *document, const STUTextFrameLine *line, CGFloat x)
 {
   using namespace stu_label;
-  if (!line)
+  if (!line || line->width == 0)
     return {};
+  const CGFloat offset = lineOffset(document, line, x);
+  // A lone character query shouldn't have to build a caret table. During a
+  // selection drag UIKit usually already asked for the nearest insertion point.
+  if (document->_carets && !line->hasInsertedHyphen) {
+    if (const auto *carets = document->_carets->find(line->lineIndex)) {
+      const NSRange range = carets->characterRangeAtX(offset);
+      if (range.length)
+        return range;
+    }
+  }
   ThreadLocalArenaAllocator::InitialBuffer<2048> buffer;
   ThreadLocalArenaAllocator allocator{Ref{buffer}};
   const TextFrame &frame = textFrameRef(document.textFrame);
-  const CGFloat offset = (x - document.frameOrigin.x) / frame.textScaleFactor - line->originX;
-  return static_cast<STUTextFrameGraphemeClusterRange>(
-      frame.lines()[line->lineIndex].rangeOfGraphemeClusterAtXOffset(offset));
+  const auto cluster = frame.lines()[line->lineIndex].rangeOfGraphemeClusterAtXOffset(offset);
+  return STUTextFrameRangeGetRangeInTruncatedString(static_cast<STUTextFrameGraphemeClusterRange>(cluster).range);
 }
 
-static const STUTextFrameLine *lineForPosition(STULabelTextInputDocument *document,
-                                               STULabelTextInputPosition *position)
+static const STUTextFrameLine *lineForPosition(STULabelTextInputDocument *document, NSUInteger index,
+                                               UITextStorageDirection affinity)
 {
-  STUTextFrame *const textFrame = document.textFrame;
-  const STUTextFrameData *const data = __STUTextFrameGetData(textFrame);
-  if (data->lineCount == 0)
+  const auto &frame = stu_label::textFrameRef(document.textFrame);
+  if (frame.lineCount == 0)
     return nullptr;
-  const NSUInteger index = position.index;
-  const STUTextFrameRange range = [textFrame rangeForRangeInTruncatedString:NSMakeRange(index, 0)];
-  const auto *line = STUTextFrameDataGetLines(data) + MIN((int32_t)range.start.lineIndex, data->lineCount - 1);
+  const auto lineIndex = frame.index(stu_label::IndexInTruncatedString{index}).lineIndex;
+  const STUTextFrameLine *line = &frame.lines()[lineIndex];
   // A soft wrap shares an offset across lines. After a hard break both
   // affinities belong to the new line.
-  if (position.affinity == UITextStorageDirectionBackward && line->lineIndex > 0
+  if (affinity == UITextStorageDirectionBackward && line->lineIndex > 0
       && index == (NSUInteger)line->rangeInTruncatedString.start
       && index == lineEndExcludingTerminator(line - 1, document.string))
     --line;
   return line;
+}
+
+static const STUTextFrameLine *lineForPosition(STULabelTextInputDocument *document, STULabelTextInputPosition *position)
+{
+  return lineForPosition(document, position.index, position.affinity);
 }
 
 static const stu_label::TextInputLineCarets &lineCarets(STULabelTextInputDocument *document,
@@ -520,21 +510,9 @@ static STULabelTextInputPosition *positionClosestToX(STULabelTextInputDocument *
     return textPosition(0);
   if (line->width == 0)
     return textPosition(line->rangeInTruncatedString.start);
-  const auto &carets = lineCarets(document, line).visual;
-  const CGFloat scale = __STUTextFrameGetData(document.textFrame)->textScaleFactor;
-  x = std::clamp<CGFloat>((x - document.frameOrigin.x) / scale - line->originX, 0, line->width);
-  auto right = std::lower_bound(carets.begin(), carets.end(), x,
-                               [](const auto &caret, CGFloat x) { return caret.x < x; });
-  const bool useRight = right != carets.end()
-      && (right == carets.begin() || right->x - x <= x - (right - 1)->x);
-  // At coincident bidi edges, choose the edge bordering the glyph under the point.
-  const auto &caret = useRight ? *right : *(right - 1);
-  return textPosition(caret.index, caret.affinityForMovement(useRight));
-}
-
-static STULabelTextInputPosition *positionClosestToPoint(STULabelTextInputDocument *document, CGPoint point)
-{
-  return positionClosestToX(document, lineClosestToY(document, point.y), point.x);
+  x = std::clamp<CGFloat>(lineOffset(document, line, x), 0, line->width);
+  const auto &caret = lineCarets(document, line).closestToX(x);
+  return textPosition(caret.index, caret.affinityForMovement(caret.x >= x));
 }
 
 static NSUInteger characterIndexAtPosition(NSUInteger index, NSUInteger length, UITextStorageDirection direction)
@@ -547,40 +525,35 @@ static NSUInteger characterIndexAtPosition(NSUInteger index, NSUInteger length, 
 static NSWritingDirection
 baseWritingDirectionAtPosition(STULabelTextInputDocument *document, NSUInteger index, UITextStorageDirection direction)
 {
-  STUTextFrame *const textFrame = document.textFrame;
-  index = characterIndexAtPosition(index, document.string.length, direction);
-  const STUTextFrameRange range = [textFrame rangeForRangeInTruncatedString:NSMakeRange(index, 0)];
-  const STUTextFrameData *const data = __STUTextFrameGetData(textFrame);
-  if (data->lineCount == 0 || data->paragraphCount == 0)
+  const auto &frame = stu_label::textFrameRef(document.textFrame);
+  if (frame.lineCount == 0)
     return NSWritingDirectionNatural;
-  const int32_t lineIndex = MIN((int32_t)range.start.lineIndex, data->lineCount - 1);
-  const STUTextFrameLine *const line = STUTextFrameDataGetLines(data) + lineIndex;
-  const STUTextFrameParagraph *const paragraph = STUTextFrameDataGetParagraphs(data) + line->paragraphIndex;
-  return (NSWritingDirection)paragraph->baseWritingDirection;
+  index = characterIndexAtPosition(index, document.length, direction);
+  const auto lineIndex = frame.index(stu_label::IndexInTruncatedString{index}).lineIndex;
+  return (NSWritingDirection)frame.lines()[lineIndex].paragraphBaseWritingDirection;
 }
 
-static STULabelTextInputPosition *positionOnAdjacentLine(STULabelTextInputDocument *document,
-                                                         STULabelTextInputPosition *position,
-                                                         CGRect caret,
-                                                         UITextLayoutDirection direction)
+static STULabelTextInputPosition *positionInVerticalDirection(STULabelTextInputDocument *document,
+                                                              STULabelTextInputPosition *position,
+                                                              UITextLayoutDirection direction,
+                                                              NSInteger offset)
 {
-  STUTextFrame *const textFrame = document.textFrame;
+  if (offset == 0)
+    return position;
   const STUTextFrameLine *const line = lineForPosition(document, position);
   if (!line)
-    return position;
-  const int32_t lineOffset = direction == UITextLayoutDirectionUp ? -1 : 1;
-  const int32_t targetLineIndex = line->lineIndex + lineOffset;
-  const STUTextFrameData *const data = __STUTextFrameGetData(textFrame);
-  if (targetLineIndex < 0 || targetLineIndex >= data->lineCount)
-    return position;
+    return nil;
+  const auto &frame = stu_label::textFrameRef(document.textFrame);
+  const bool up = direction == UITextLayoutDirectionUp;
+  if (offset > (up ? line->lineIndex : frame.lineCount - 1 - line->lineIndex))
+    return nil;
 
-  const STUTextFrameLine *const targetLine = STUTextFrameDataGetLines(data) + targetLineIndex;
-  return positionClosestToX(document, targetLine, CGRectGetMidX(caret));
-}
-
-static bool areEqualTextPositions(STULabelTextInputPosition *a, STULabelTextInputPosition *b)
-{
-  return a.index == b.index && a.affinity == b.affinity;
+  // Project the starting column directly onto the destination. Intermediate lines
+  // may be shorter or empty and do not need a caret table.
+  const auto &carets = lineCarets(document, line);
+  const auto &caret = carets.visual[carets.visualIndex(position.index, position.affinity)];
+  const CGFloat x = document.frameOrigin.x + (line->originX + caret.x) * frame.textScaleFactor;
+  return positionClosestToX(document, line + (up ? -offset : offset), x);
 }
 
 static STULabelTextInputPosition *positionInHorizontalDirection(STULabelTextInputDocument *document,
@@ -661,16 +634,17 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
                                                               UITextLayoutDirection direction)
 {
   if (direction == UITextLayoutDirectionUp)
-    return range.startPosition;
+    return range.start;
   if (direction == UITextLayoutDirectionDown)
-    return range.endPosition;
+    return range.end;
 
   if (range.empty)
-    return range.startPosition;
+    return range.start;
 
   const bool wantsLeft = direction == UITextLayoutDirectionLeft;
-  const STUTextFrameLine *const first = lineForPosition(document, range.startPosition);
-  const STUTextFrameLine *const last = lineForPosition(document, range.endPosition);
+  const NSUInteger start = range.start.index, end = range.end.index;
+  const STUTextFrameLine *const first = lineForPosition(document, start, UITextStorageDirectionForward);
+  const STUTextFrameLine *const last = lineForPosition(document, end, UITextStorageDirectionBackward);
   const stu_label::TextInputCaret *best = nullptr;
   UITextStorageDirection bestAffinity = UITextStorageDirectionForward;
   CGFloat bestX = wantsLeft ? CGFLOAT_MAX : -CGFLOAT_MAX;
@@ -678,12 +652,12 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
     const auto &carets = lineCarets(document, line).visual;
     for (size_t i = 0; i < carets.size(); ++i) {
       const auto &caret = carets[wantsLeft ? i : carets.size() - 1 - i];
-      if (caret.index < range.startPosition.index || caret.index > range.endPosition.index)
+      if (caret.index < start || caret.index > end)
         continue;
       // At an endpoint, use the affinity facing into the selected text.
-      const auto affinity = caret.index == range.startPosition.index ? UITextStorageDirectionForward
-          : caret.index == range.endPosition.index ? UITextStorageDirectionBackward : caret.affinity;
-      if (!caret.hasBothAffinities && caret.affinity != affinity)
+      const auto affinity = caret.index == start ? UITextStorageDirectionForward
+          : caret.index == end ? UITextStorageDirectionBackward : caret.affinityForMovement(true);
+      if (!caret.supports(affinity))
         continue;
       const CGFloat x = line->originX + caret.x;
       if (!best || (wantsLeft ? x < bestX : x > bestX)) {
@@ -694,7 +668,7 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputD
       break;
     }
   }
-  return best ? textPosition(best->index, bestAffinity) : range.startPosition;
+  return best ? textPosition(best->index, bestAffinity) : range.start;
 }
 
 static STULabelTextInputPosition *lineTokenBoundary(const STUTextFrameLine *line, NSString *string, bool end)
@@ -703,6 +677,8 @@ static STULabelTextInputPosition *lineTokenBoundary(const STUTextFrameLine *line
   const NSUInteger index = end ? lineEndExcludingTerminator(line, string) : start;
   return textPosition(index, index == start ? UITextStorageDirectionForward : UITextStorageDirectionBackward);
 }
+
+// MARK: - Tokenization
 
 struct TextInputTokenizerQuery {
   STULabelTextInputDocument *document = nil;
@@ -720,7 +696,7 @@ struct TextInputTokenizerQuery {
     if (!label || (granularity != UITextGranularityLine && !horizontal))
       return;
     document = textInputDocument(label);
-    STULabelTextInputPosition *const p = validTextPosition(position, document.string);
+    STULabelTextInputPosition *const p = validTextPosition(position, document);
     if (!p)
       return;
     line = lineForPosition(document, p);
@@ -932,9 +908,11 @@ struct TextInputTokenizerQuery {
 
 @dynamic textInteraction;
 
+// MARK: - Text and selection
+
 - (BOOL)hasText
 {
-  return textInputDocument(self).string.length != 0;
+  return textInputDocument(self).length != 0;
 }
 
 - (void)insertText:(NSString *__unused)text
@@ -944,11 +922,11 @@ struct TextInputTokenizerQuery {
 
 - (nullable NSString *)textInRange:(UITextRange *)range
 {
-  NSString *const string = textInputDocument(self).string;
-  STULabelTextInputRange *const r = validTextRange(range, string);
+  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r)
     return nil;
-  return [string substringWithRange:stringRange(r)];
+  return [document.string substringWithRange:stringRange(r)];
 }
 
 - (void)replaceRange:(UITextRange *__unused)range withText:(NSString *__unused)text
@@ -963,7 +941,7 @@ struct TextInputTokenizerQuery {
 {
   STULabelTextInteraction *const interaction = [self stu_textInteractionCreatingIfNeeded:range != nil];
   STULabelTextInputDocument *const document = interaction.stu_document ?: (range ? textInputDocument(self) : nil);
-  STULabelTextInputRange *newRange = validTextRange(range, document.string);
+  STULabelTextInputRange *newRange = validTextRange(range, document);
   if (range && !newRange)
     return;
   newRange = selectableRange(newRange, document.textFrame);
@@ -994,21 +972,22 @@ struct TextInputTokenizerQuery {
 - (void)unmarkText
 {}
 
+// MARK: - Positions and ranges
+
 - (UITextPosition *)beginningOfDocument
 {
-  textInputDocument(self);
   return textPosition(0);
 }
 - (UITextPosition *)endOfDocument
 {
-  return textPosition(textInputDocument(self).string.length);
+  return textPosition(textInputDocument(self).length);
 }
 
 - (nullable UITextRange *)textRangeFromPosition:(UITextPosition *)fromPosition toPosition:(UITextPosition *)toPosition
 {
-  NSString *const string = textInputDocument(self).string;
-  STULabelTextInputPosition *const from = validTextPosition(fromPosition, string);
-  STULabelTextInputPosition *const to = validTextPosition(toPosition, string);
+  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelTextInputPosition *const from = validTextPosition(fromPosition, document);
+  STULabelTextInputPosition *const to = validTextPosition(toPosition, document);
   if (!from || !to)
     return nil;
   // UIKit supplies the endpoints in either order while moving selection handles.
@@ -1019,27 +998,17 @@ struct TextInputTokenizerQuery {
 
 - (nullable UITextPosition *)positionFromPosition:(UITextPosition *)position offset:(NSInteger)offset
 {
-  NSString *const string = textInputDocument(self).string;
-  STULabelTextInputPosition *const p = validTextPosition(position, string);
+  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelTextInputPosition *const p = validTextPosition(position, document);
   if (!p)
     return nil;
   if (offset == 0)
     return p;
-  NSUInteger index;
-  if (offset >= 0) {
-    const NSUInteger unsignedOffset = (NSUInteger)offset;
-    if (unsignedOffset > string.length - p.index)
-      return nil;
-    index = p.index + unsignedOffset;
-  } else {
-    // Avoid negating NSIntegerMin.
-    const NSUInteger unsignedOffset = (NSUInteger)(-(offset + 1)) + 1;
-    if (unsignedOffset > p.index)
-      return nil;
-    index = p.index - unsignedOffset;
-  }
-  // UITextInput offsets count UTF-16 code units, not composed character sequences.
-  return textPosition(index);
+  // Validate the signed delta before adding it, including NSIntegerMin.
+  const NSInteger index = (NSInteger)p.index;
+  if (offset < -index || offset > (NSInteger)document.length - index)
+    return nil;
+  return textPosition(index + offset);
 }
 
 - (nullable UITextPosition *)positionFromPosition:(UITextPosition *)position
@@ -1047,30 +1016,19 @@ struct TextInputTokenizerQuery {
                                            offset:(NSInteger)offset
 {
   STULabelTextInputDocument *const document = textInputDocument(self);
-  NSString *const string = document.string;
-  STULabelTextInputPosition *const p = validTextPosition(position, string);
+  STULabelTextInputPosition *const p = validTextPosition(position, document);
   if (!p || offset < 0)
     return nil;
   if (direction == UITextLayoutDirectionLeft || direction == UITextLayoutDirectionRight)
     return positionInHorizontalDirection(document, p, direction, (NSUInteger)offset);
-  STULabelTextInputPosition *currentPosition = p;
-  while (offset-- > 0) {
-    const CGRect rect = caretRect(document, currentPosition);
-    if (CGRectIsEmpty(rect))
-      return nil;
-    STULabelTextInputPosition *const nextPosition = positionOnAdjacentLine(document, currentPosition, rect, direction);
-    if (areEqualTextPositions(nextPosition, currentPosition))
-      return nil;
-    currentPosition = nextPosition;
-  }
-  return currentPosition;
+  return positionInVerticalDirection(document, p, direction, offset);
 }
 
 - (NSComparisonResult)comparePosition:(UITextPosition *)position toPosition:(UITextPosition *)other
 {
-  NSString *const string = textInputDocument(self).string;
-  STULabelTextInputPosition *const p = validTextPosition(position, string);
-  STULabelTextInputPosition *const otherP = validTextPosition(other, string);
+  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelTextInputPosition *const p = validTextPosition(position, document);
+  STULabelTextInputPosition *const otherP = validTextPosition(other, document);
   if (!p || !otherP)
     return NSOrderedSame;
   return p.index < otherP.index ? NSOrderedAscending : p.index > otherP.index ? NSOrderedDescending : NSOrderedSame;
@@ -1078,9 +1036,9 @@ struct TextInputTokenizerQuery {
 
 - (NSInteger)offsetFromPosition:(UITextPosition *)from toPosition:(UITextPosition *)to
 {
-  NSString *const string = textInputDocument(self).string;
-  STULabelTextInputPosition *const start = validTextPosition(from, string);
-  STULabelTextInputPosition *const end = validTextPosition(to, string);
+  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelTextInputPosition *const start = validTextPosition(from, document);
+  STULabelTextInputPosition *const end = validTextPosition(to, document);
   if (!start || !end)
     return 0;
   return (NSInteger)end.index - (NSInteger)start.index;
@@ -1088,11 +1046,11 @@ struct TextInputTokenizerQuery {
 
 - (nullable id<UITextInputDelegate>)inputDelegate
 {
-  return textInteraction(self).stu_inputDelegate;
+  return [self stu_textInteractionCreatingIfNeeded:false].stu_inputDelegate;
 }
 - (void)setInputDelegate:(nullable id<UITextInputDelegate>)inputDelegate
 {
-  textInteraction(self).stu_inputDelegate = inputDelegate;
+  [self stu_textInteractionCreatingIfNeeded:inputDelegate != nil].stu_inputDelegate = inputDelegate;
 }
 
 - (id<UITextInputTokenizer>)tokenizer
@@ -1108,8 +1066,7 @@ struct TextInputTokenizerQuery {
                              farthestInDirection:(UITextLayoutDirection)direction
 {
   STULabelTextInputDocument *const document = textInputDocument(self);
-  NSString *const string = document.string;
-  STULabelTextInputRange *const r = validTextRange(range, string);
+  STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r)
     return nil;
   return positionFarthestInDirection(document, r, direction);
@@ -1119,8 +1076,7 @@ struct TextInputTokenizerQuery {
                                                 inDirection:(UITextLayoutDirection)direction
 {
   STULabelTextInputDocument *const document = textInputDocument(self);
-  NSString *const string = document.string;
-  STULabelTextInputPosition *const p = validTextPosition(position, string);
+  STULabelTextInputPosition *const p = validTextPosition(position, document);
   if (!p)
     return nil;
   const NSRange range = characterRangeInDirection(document, p, direction);
@@ -1133,23 +1089,23 @@ struct TextInputTokenizerQuery {
                                           inDirection:(UITextStorageDirection)direction
 {
   STULabelTextInputDocument *const document = textInputDocument(self);
-  NSString *const string = document.string;
-  STULabelTextInputPosition *const p = validTextPosition(position, string);
+  STULabelTextInputPosition *const p = validTextPosition(position, document);
   return p ? baseWritingDirectionAtPosition(document, p.index, direction) : NSWritingDirectionNatural;
 }
 
 - (void)setBaseWritingDirection:(NSWritingDirection __unused)writingDirection forRange:(UITextRange *__unused)range
 {}
 
+// MARK: - Geometry and hit testing
+
 - (CGRect)firstRectForRange:(UITextRange *)range
 {
   STULabelTextInputDocument *const document = textInputDocument(self);
-  NSString *const string = document.string;
-  STULabelTextInputRange *const r = validTextRange(range, string);
+  STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r)
     return CGRectZero;
   if (r.empty)
-    return caretRect(document, r.startPosition);
+    return caretRect(document, r.start);
   CGRect bounds = CGRectNull;
   forEachSelectionRect(document, stringRange(r), true, [&](CGRect rect, NSWritingDirection, bool, bool) {
     bounds = CGRectUnion(bounds, rect);
@@ -1160,15 +1116,14 @@ struct TextInputTokenizerQuery {
 - (CGRect)caretRectForPosition:(UITextPosition *)position
 {
   STULabelTextInputDocument *const document = textInputDocument(self);
-  STULabelTextInputPosition *const p = validTextPosition(position, document.string);
+  STULabelTextInputPosition *const p = validTextPosition(position, document);
   return p ? caretRect(document, p) : CGRectZero;
 }
 
 - (NSArray<UITextSelectionRect *> *)selectionRectsForRange:(UITextRange *)range
 {
   STULabelTextInputDocument *const document = textInputDocument(self);
-  NSString *const string = document.string;
-  STULabelTextInputRange *const r = validTextRange(range, string);
+  STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r || r.empty)
     return @[];
   NSMutableArray<UITextSelectionRect *> *const result = [NSMutableArray array];
@@ -1183,72 +1138,51 @@ struct TextInputTokenizerQuery {
 - (nullable UITextPosition *)closestPositionToPoint:(CGPoint)point
 {
   STULabelTextInputDocument *const document = textInputDocument(self);
-  return positionClosestToPoint(document, point);
+  return positionClosestToX(document, lineClosestToY(document, point.y), point.x);
 }
 
 - (nullable UITextPosition *)closestPositionToPoint:(CGPoint)point withinRange:(UITextRange *)range
 {
   STULabelTextInputDocument *const document = textInputDocument(self);
-  NSString *const string = document.string;
-  STULabelTextInputRange *const r = validTextRange(range, string);
+  STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r)
     return nil;
   if (r.empty)
-    return r.startPosition;
+    return r.start;
   const STUTextFrameLine *const hitLine = lineClosestToY(document, point.y);
   STULabelTextInputPosition *const p = positionClosestToX(document, hitLine, point.x);
-  const NSUInteger start = r.startPosition.index;
-  const NSUInteger end = r.endPosition.index;
+  const NSUInteger start = r.start.index;
+  const NSUInteger end = r.end.index;
   if (start <= p.index && p.index <= end) {
     // A bidi boundary or soft wrap has two visual carets at one storage offset.
     const bool beforeStart = p.index == start && start > 0 && p.affinity == UITextStorageDirectionBackward;
-    const bool afterEnd = p.index == end && end < string.length && p.affinity == UITextStorageDirectionForward;
+    const bool afterEnd = p.index == end && end < document.length && p.affinity == UITextStorageDirectionForward;
     if (!beforeStart && !afterEnd)
       return p;
   }
 
-  // Logical order is not visual order inside a bidirectional line. Restrict the
-  // visual caret search instead of clamping an unrestricted hit's string index.
-  const STUTextFrameLine *const first = lineForPosition(document, textPosition(start));
-  const STUTextFrameLine *const last =
-      lineForPosition(document, textPosition(end, UITextStorageDirectionBackward));
+  const auto *first = lineForPosition(document, start, UITextStorageDirectionForward);
+  const auto *last = lineForPosition(document, end, UITextStorageDirectionBackward);
   if (!first || !last)
-    return r.startPosition;
-  const STUTextFrameLine *const line = std::clamp(hitLine, first, last);
-  const CGFloat scale = __STUTextFrameGetData(document.textFrame)->textScaleFactor;
-  const CGFloat x = (point.x - document.frameOrigin.x) / scale - line->originX;
-  const stu_label::TextInputCaret *closest = nullptr;
-  UITextStorageDirection affinity = UITextStorageDirectionForward;
-  CGFloat distance = CGFLOAT_MAX;
-  for (const auto &caret : lineCarets(document, line).visual) {
-    if (caret.index < start || caret.index > end)
-      continue;
-    const auto candidateAffinity = caret.index == start ? UITextStorageDirectionForward
-        : caret.index == end ? UITextStorageDirectionBackward : caret.affinityForMovement(caret.x >= x);
-    if (!caret.hasBothAffinities && caret.affinity != candidateAffinity)
-      continue;
-    const CGFloat candidateDistance = ABS(caret.x - x);
-    if (!closest || candidateDistance < distance ||
-        (candidateDistance == distance && caret.x > closest->x)) {
-      closest = &caret;
-      affinity = candidateAffinity;
-      distance = candidateDistance;
-    }
+    return r.start;
+  const auto *line = std::clamp(hitLine, first, last);
+  const CGFloat x = lineOffset(document, line, point.x);
+  if (const auto *caret = lineCarets(document, line).closestInRange(x, start, end)) {
+    const auto affinity = caret->index == start ? UITextStorageDirectionForward
+        : caret->index == end ? UITextStorageDirectionBackward : caret->affinityForMovement(caret->x >= x);
+    return textPosition(caret->index, affinity);
   }
-  if (closest)
-    return textPosition(closest->index, affinity);
   // A permitted UTF-16 range can lie entirely inside a composed character.
-  const CGRect startCaret = caretRect(document, r.startPosition);
-  const CGRect endCaret = caretRect(document, r.endPosition);
+  const CGRect startCaret = caretRect(document, r.start);
+  const CGRect endCaret = caretRect(document, r.end);
   return ABS(CGRectGetMidX(startCaret) - point.x) <= ABS(CGRectGetMidX(endCaret) - point.x)
-      ? r.startPosition : r.endPosition;
+      ? r.start : r.end;
 }
 
 - (nullable UITextRange *)characterRangeAtPoint:(CGPoint)point
 {
   STULabelTextInputDocument *const document = textInputDocument(self);
-  const STUTextFrameGraphemeClusterRange cluster = clusterAtX(document, lineClosestToY(document, point.y), point.x);
-  const NSRange range = STUTextFrameRangeGetRangeInTruncatedString(cluster.range);
+  const NSRange range = characterRangeAtPoint(document, lineClosestToY(document, point.y), point.x);
   if (range.length == 0)
     return nil;
   return textRange(range);
@@ -1258,35 +1192,36 @@ struct TextInputTokenizerQuery {
                                                                 inDirection:(UITextStorageDirection)direction
 {
   STULabelTextInputDocument *const document = textInputDocument(self);
-  NSString *const string = document.string;
-  STULabelTextInputPosition *const p = validTextPosition(position, string);
-  if (!p || string.length == 0)
+  STULabelTextInputPosition *const p = validTextPosition(position, document);
+  if (!p || document.length == 0)
     return nil;
-  const NSUInteger index = characterIndexAtPosition(p.index, string.length, direction);
+  const NSUInteger index = characterIndexAtPosition(p.index, document.length, direction);
   return [document.textFrame attributesAtIndexInTruncatedString:index];
 }
 
 - (nullable UITextPosition *)positionWithinRange:(UITextRange *)range atCharacterOffset:(NSInteger)offset
 {
-  NSString *const string = textInputDocument(self).string;
-  STULabelTextInputRange *const r = validTextRange(range, string);
+  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r || offset < 0)
     return nil;
   const NSUInteger unsignedOffset = (NSUInteger)offset;
-  if (unsignedOffset > r.endPosition.index - r.startPosition.index)
+  if (unsignedOffset > r.end.index - r.start.index)
     return nil;
-  const NSUInteger index = r.startPosition.index + unsignedOffset;
-  return textPosition(index);
+  if (unsignedOffset == 0)
+    return r.start;
+  const NSUInteger index = r.start.index + unsignedOffset;
+  return index == r.end.index ? r.end : textPosition(index);
 }
 
 - (NSInteger)characterOffsetOfPosition:(UITextPosition *)position withinRange:(UITextRange *)range
 {
-  NSString *const string = textInputDocument(self).string;
-  STULabelTextInputPosition *const p = validTextPosition(position, string);
-  STULabelTextInputRange *const r = validTextRange(range, string);
-  if (!p || !r || p.index < r.startPosition.index || p.index > r.endPosition.index)
+  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelTextInputPosition *const p = validTextPosition(position, document);
+  STULabelTextInputRange *const r = validTextRange(range, document);
+  if (!p || !r || p.index < r.start.index || p.index > r.end.index)
     return 0;
-  return (NSInteger)p.index - (NSInteger)r.startPosition.index;
+  return (NSInteger)p.index - (NSInteger)r.start.index;
 }
 
 - (__kindof UIView *)textInputView
@@ -1296,16 +1231,18 @@ struct TextInputTokenizerQuery {
 - (UITextStorageDirection)selectionAffinity
 {
   STULabelTextInputRange *const range = selectedTextRange(self);
-  return range ? range.endPosition.affinity : UITextStorageDirectionForward;
+  return range ? range.end.affinity : UITextStorageDirectionForward;
 }
 - (void)setSelectionAffinity:(UITextStorageDirection)selectionAffinity
 {
   STULabelTextInputRange *const range = selectedTextRange(self);
-  if (!range || range.endPosition.affinity == selectionAffinity)
+  if (!range || range.end.affinity == selectionAffinity)
     return;
-  STULabelTextInputPosition *const end = textPosition(range.endPosition.index, selectionAffinity);
-  self.selectedTextRange = [[STULabelTextInputRange alloc] initWithStart:range.startPosition end:end];
+  STULabelTextInputPosition *const end = textPosition(range.end.index, selectionAffinity);
+  self.selectedTextRange = [[STULabelTextInputRange alloc] initWithStart:range.start end:end];
 }
+
+// MARK: - Responder actions
 
 - (void)copy:(id __unused)sender
 {
@@ -1333,7 +1270,7 @@ struct TextInputTokenizerQuery {
 
 - (void)selectAll:(id __unused)sender
 {
-  self.selectedTextRange = [self textRangeFromPosition:self.beginningOfDocument toPosition:self.endOfDocument];
+  self.selectedTextRange = textRange(NSMakeRange(0, textInputDocument(self).length));
 }
 
 - (BOOL)canPerformAction:(SEL)action withSender:(id)sender
@@ -1360,8 +1297,7 @@ struct TextInputTokenizerQuery {
 - (NSAttributedString *)attributedTextInRange:(UITextRange *)range
 {
   STULabelTextInputDocument *const document = textInputDocument(self);
-  NSString *const string = document.string;
-  STULabelTextInputRange *const r = validTextRange(range, string);
+  STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r)
     return [[NSAttributedString alloc] initWithString:@""];
   return [document.textFrame.truncatedAttributedString attributedSubstringFromRange:stringRange(r)];
