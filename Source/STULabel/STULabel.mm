@@ -796,8 +796,8 @@ static void updateLayoutGuides(STULabel *__unsafe_unretained self)
 
 - (void)updateConstraints
 {
-  [super updateConstraints];
   updateLayoutGuides(self);
+  [super updateConstraints];
 }
 
 - (bool)hasIntrinsicContentWidth
