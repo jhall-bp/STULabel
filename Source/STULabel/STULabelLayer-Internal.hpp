@@ -6,6 +6,8 @@
 
 #import "Internal/Unretained.hpp"
 
+NS_ASSUME_NONNULL_BEGIN
+
 // Implemented by the owning view; invoked only on the main thread at render boundaries.
 @protocol STULabelRenderingEnvironment <NSObject>
 - (void)stu_labelLayerPrepareRenderingEnvironment:(STULabelLayer *)layer;
@@ -13,7 +15,7 @@
 
 @interface STULabelLayer ()
 
-- (void)stu_didMoveToWindow:(UIWindow*)window;
+- (void)stu_didMoveToWindow:(nullable UIWindow *)window;
 
 // These setters keep the current explicit-versus-implicit font provenance while applying
 // Dynamic Type adjustments initiated by the owning STULabel.
@@ -24,7 +26,16 @@
 
 @property (readonly, nullable) CALayer* stu_contentSublayer;
 
+/// Reuse the layer's link cache when it still matches the visible layout.
+- (STUTextLinkArray *)stu_linksForTextFrame:(STUTextFrame *)frame
+                                    origin:(CGPoint)origin
+                              displayScale:(CGFloat)displayScale;
+/// Recreate a released frame only while its displayed layout is still current.
+- (nullable STUTextFrame *)stu_textFrameForDisplayedLinks:(STUTextLinkArray *)links;
+
 @end
+
+NS_ASSUME_NONNULL_END
 
 namespace stu_label {
   struct LabelParameters;

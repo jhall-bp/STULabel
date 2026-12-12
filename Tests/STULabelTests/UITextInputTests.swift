@@ -1563,6 +1563,163 @@ struct UITextInputTests {
   }
 
   @Test
+  func endingALinkMenuClearsOnlyItsOwnSelection() throws {
+    let label = label(
+      with: NSAttributedString(string: "link", attributes: [.link: "https://example.com"]),
+      size: CGSize(width: 200, height: 50))
+    let delegate = ContextMenuDelegateRecorder()
+    label.delegate = delegate
+    let menu = label.contextMenuInteraction
+    let bounds = label.links[0].bounds
+    let point = CGPoint(x: bounds.midX, y: bounds.midY)
+    func begin() throws -> UIContextMenuConfiguration {
+      delegate.configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil, actionProvider: nil)
+      return try #require(label.contextMenuInteraction(menu, configurationForMenuAtLocation: point))
+    }
+    let first = try begin()
+    let second = try begin()
+    label.contextMenuInteraction(menu, willEndFor: first, animator: nil)
+    #expect(label.selectedTextRange.flatMap { label.text(in: $0) } == "link")
+    label.contextMenuInteraction(menu, willEndFor: second, animator: nil)
+    #expect(label.selectedTextRange == nil)
+
+    let third = try begin()
+    let end = try #require(label.position(from: label.beginningOfDocument, offset: 2))
+    let manual = try #require(label.textRange(from: label.beginningOfDocument, to: end))
+    label.selectedTextRange = manual
+    label.contextMenuInteraction(menu, willEndFor: third, animator: nil)
+    #expect(label.selectedTextRange == manual)
+
+    let fourth = try begin()
+    label.contextMenuInteraction(menu, willEndFor: fourth, animator: nil)
+    #expect(label.selectedTextRange == manual)
+  }
+
+  @Test
+  func endingALinkMenuClearsItsAutomaticallyClippedSelection() throws {
+    let label = STULabel(frame: CGRect(x: 0, y: 0, width: 110, height: 60))
+    let delegate = ContextMenuDelegateRecorder()
+    delegate.configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil, actionProvider: nil)
+    label.delegate = delegate
+    label.maximumNumberOfLines = 1
+    let font = UIFont.monospacedSystemFont(ofSize: 18, weight: .regular)
+    let text = NSAttributedString(string: "01234567890123456789", attributes: [.font: font, .link: "link"])
+    label.truncationToken = NSAttributedString(string: "...", attributes: [.font: font, .link: "more"])
+    label.attributedText = text
+    let displayed = label.textFrame.truncatedAttributedString.string
+    try #require(displayed.hasSuffix("..."))
+
+    // Start with the same visible string, but with the dots inside the main link.
+    label.bounds.size.width = 380
+    label.attributedText = NSAttributedString(string: displayed, attributes: [.font: font, .link: "link"])
+    label.layer.display()
+    let menu = label.contextMenuInteraction
+    let bounds = label.links[0].bounds
+    let configuration = try #require(label.contextMenuInteraction(
+      menu, configurationForMenuAtLocation: CGPoint(x: bounds.midX, y: bounds.midY)))
+    #expect(label.selectedTextRange.flatMap { label.text(in: $0) } == displayed)
+
+    label.bounds.size.width = 110
+    label.attributedText = text
+    label.layer.display()
+    #expect(label.textFrame.truncatedAttributedString.string == displayed)
+    #expect(label.selectedTextRange.flatMap { label.text(in: $0) } == String(displayed.dropLast(3)))
+    label.contextMenuInteraction(menu, willEndFor: configuration, animator: nil)
+    #expect(label.selectedTextRange == nil)
+  }
+
+  @Test(arguments: [false, true], [false, true])
+  func attachingAMenuDelegateUsesOnlyDisplayedLinks(releaseFrame: Bool, reattach: Bool) throws {
+    let label = STULabel(frame: CGRect(x: 0, y: 0, width: 240, height: 60))
+    let delegate = ContextMenuDelegateRecorder()
+    delegate.configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil, actionProvider: nil)
+    if reattach { label.delegate = delegate }
+    label.releasesTextFrameAfterRendering = releaseFrame
+    let font = UIFont.systemFont(ofSize: 20)
+    func linked(_ text: String) -> NSAttributedString {
+      NSAttributedString(string: text, attributes: [.font: font, .link: text])
+    }
+    label.attributedText = linked("Old")
+    label.layer.display()
+    let bounds = label.links[0].bounds
+    let point = CGPoint(x: bounds.minX + 3, y: bounds.midY)
+    label.delegate = nil
+    label.attributedText = linked("New")
+    try #require(label.links[0].linkAttribute as? String == "New")
+    label.delegate = delegate
+    let menu = try #require(installedContextMenuInteraction(in: label))
+    let configuration = try #require(label.contextMenuInteraction(menu, configurationForMenuAtLocation: point))
+    #expect(delegate.lastLink?.linkAttribute as? String == "Old")
+    #expect(label.selectedTextRange.flatMap { label.text(in: $0) } == (releaseFrame ? nil : "Old"))
+    label.contextMenuInteraction(menu, willEndFor: configuration, animator: nil)
+
+    label.attributedText = NSAttributedString(string: "Plain", attributes: [.font: font])
+    label.layer.display()
+    label.attributedText = linked("New")
+    try #require(label.links.count == 1)
+    #expect(label.contextMenuInteraction(menu, configurationForMenuAtLocation: point) == nil)
+    #expect(delegate.callCount == 1)
+
+    label.layer.display()
+    let next = try #require(label.contextMenuInteraction(menu, configurationForMenuAtLocation: point))
+    #expect(delegate.lastLink?.linkAttribute as? String == "New")
+    #expect(label.selectedTextRange.flatMap { label.text(in: $0) } == "New")
+    label.contextMenuInteraction(menu, willEndFor: next, animator: nil)
+    #expect(label.selectedTextRange == nil)
+  }
+
+  @Test(arguments: [false, true])
+  func menuPreviewsUseTheDisplayedLinkUntilRedraw(selectable: Bool) throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 240, height: 70))
+    let label = STULabel(frame: window.bounds)
+    window.addSubview(label)
+    defer { label.removeFromSuperview() }
+    label.verticalAlignment = .center
+    label.isSelectable = selectable
+    let delegate = ContextMenuDelegateRecorder()
+    delegate.configuration = UIContextMenuConfiguration(
+      identifier: "custom ID" as NSString, previewProvider: nil, actionProvider: nil)
+    label.delegate = delegate
+    label.attributedText = NSAttributedString(
+      string: "Open", attributes: [.link: "https://example.com", .font: UIFont.systemFont(ofSize: 18)])
+    label.layer.display()
+    let menu = label.contextMenuInteraction
+    let original = label.links[0].bounds
+    let first = try #require(label.contextMenuInteraction(
+      menu, configurationForMenuAtLocation: CGPoint(x: original.midX, y: original.midY)))
+    label.bounds.size.height += 40
+    let bounds = label.links[0].bounds
+    let center = CGPoint(x: bounds.midX, y: bounds.midY)
+    let dismissal = try #require(label.contextMenuInteraction(
+      menu, configuration: first, dismissalPreviewForItemWithIdentifier: first.identifier))
+    #expect(center.y > original.midY)
+    #expect(dismissal.target.center == center)
+    label.contextMenuInteraction(menu, willEndFor: first, animator: nil)
+    #expect(label.interactions.contains { $0 is UITextInteraction } == selectable)
+
+    label.text = "next"
+    try #require(label.links.count == 0)
+    // Changing delegates must not publish the pending layout.
+    let nextDelegate = ContextMenuDelegateRecorder()
+    nextDelegate.configuration = delegate.configuration
+    label.delegate = nextDelegate
+    let configuration = try #require(label.contextMenuInteraction(menu, configurationForMenuAtLocation: center))
+    #expect(configuration === nextDelegate.configuration)
+    let preview = try #require(label.contextMenuInteraction(
+      menu, configuration: configuration, highlightPreviewForItemWithIdentifier: configuration.identifier))
+    #expect(preview.target.container === label)
+    #expect(preview.target.center == center)
+    #expect(label.selectedTextRange.flatMap { label.text(in: $0) } == "Open")
+
+    label.layer.display()
+    #expect(label.contextMenuInteraction(
+      menu, configuration: configuration, dismissalPreviewForItemWithIdentifier: configuration.identifier) == nil)
+    #expect(label.selectedTextRange == nil)
+    #expect(label.contextMenuInteraction(menu, configurationForMenuAtLocation: center) == nil)
+    #expect(nextDelegate.callCount == 1)
+  }
+
+  @Test
   func `Link context menu interaction installation and delegate forwarding`() throws {
     let text = NSMutableAttributedString(
       string: "link plain text",
@@ -1738,6 +1895,32 @@ struct UITextInputTests {
       let selection = input.firstRect(for: range)
       #expect(fraction < 0.5 ? selection.midX < bounds.midX : selection.midX > bounds.midX)
     }
+  }
+
+  @Test(arguments: [false, true])
+  func menuOnlyLabelsReleaseTheDisplayedFrame(disableSelectionFirst: Bool) throws {
+    let label = STULabel(frame: CGRect(x: 0, y: 0, width: 240, height: 60))
+    let delegate = ContextMenuDelegateRecorder()
+    delegate.configuration = UIContextMenuConfiguration(identifier: nil, previewProvider: nil, actionProvider: nil)
+    label.delegate = delegate
+    label.isSelectable = true
+    label.attributedText = NSAttributedString(string: "Link", attributes: [.link: "link"])
+    weak var displayedFrame: STUTextFrame?
+    autoreleasepool {
+      label.layer.display()
+      displayedFrame = label.textFrame.textFrame
+      if disableSelectionFirst { label.isSelectable = false }
+      label.releasesTextFrameAfterRendering = true
+      if !disableSelectionFirst { label.isSelectable = false }
+    }
+    #expect(displayedFrame == nil)
+    let bounds = label.links[0].bounds
+    let menu = label.contextMenuInteraction
+    let configuration = try #require(label.contextMenuInteraction(
+      menu, configurationForMenuAtLocation: CGPoint(x: bounds.midX, y: bounds.midY)))
+    #expect(label.selectedTextRange.flatMap { label.text(in: $0) } == "Link")
+    label.contextMenuInteraction(menu, willEndFor: configuration, animator: nil)
+    #expect(label.selectedTextRange == nil)
   }
 
   @Test(arguments: [false, true])

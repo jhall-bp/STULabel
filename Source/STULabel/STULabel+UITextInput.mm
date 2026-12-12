@@ -2,7 +2,7 @@
 
 #import "STULabel+UITextInput-Internal.h"
 
-#import "STULabelLayer.h"
+#import "STULabelLayer-Internal.hpp"
 #import "STUTextAttachment.h"
 #import "STUTextFrame.h"
 #import "STUTextFrame-Unsafe.h"
@@ -86,35 +86,42 @@ using stu_label::lineEndExcludingTerminator;
 
 // MARK: - Displayed text
 
-@interface STULabelTextInputDocument : NSObject {
+@interface STULabelDisplayedText () {
 @public
   std::unique_ptr<stu_label::TextInputCaretCache> _carets;
 }
-
 @property (nonatomic, readonly) NSUInteger length;
-@property (nonatomic, strong, readonly) STUTextFrame *textFrame;
-@property (nonatomic, copy, readonly) NSString *string;
-@property (nonatomic, strong, readonly) STUTextLinkArray *links;
-@property (nonatomic, readonly) CGPoint frameOrigin;
-@property (nonatomic, readonly) CGFloat displayScale;
-@property (nonatomic, strong, nullable) STULabelTextInputRange *selectedTextRange;
-
-- (instancetype)initWithLabel:(STULabel *)label textFrame:(STUTextFrame *)textFrame;
-
+@property (nonatomic, readonly) NSString *string;
 @end
 
-@implementation STULabelTextInputDocument
+@implementation STULabelDisplayedText {
+  NSString *_string;
+  STUTextLinkArray *_links;
+}
 
 - (instancetype)initWithLabel:(STULabel *)label textFrame:(STUTextFrame *)textFrame
 {
   if ((self = [super init])) {
     _textFrame = textFrame;
-    _string = [textFrame.truncatedAttributedString.string copy];
     _frameOrigin = label.textFrameOrigin;
     _displayScale = label.layer.contentsScale;
-    _links = label.links;
   }
   return self;
+}
+
+- (STUTextLinkArray *)linksForLayer:(STULabelLayer *)layer
+{
+  if (!_links)
+    _links = [layer stu_linksForTextFrame:_textFrame origin:_frameOrigin displayScale:_displayScale];
+  return _links;
+}
+
+- (void)moveToOrigin:(CGPoint)origin
+{
+  if (CGPointEqualToPoint(_frameOrigin, origin))
+    return;
+  _frameOrigin = origin;
+  _links = nil;
 }
 
 - (NSUInteger)length
@@ -122,10 +129,20 @@ using stu_label::lineEndExcludingTerminator;
   return __STUTextFrameGetData(_textFrame)->truncatedStringLength;
 }
 
+// Reading the truncated attributed string can build it. A menu hit or an offset
+// calculation only needs the frame's layout data.
+- (NSString *)string
+{
+  if (!_string)
+    _string = _textFrame.truncatedAttributedString.string;
+  return _string;
+}
+
 @end
 
 @interface STULabelTextInteraction ()
-@property (nonatomic, strong, nullable) STULabelTextInputDocument *stu_document;
+@property (nonatomic, strong, nullable) STULabelDisplayedText *stu_document;
+@property (nonatomic, strong, nullable) STULabelTextInputRange *stu_selection;
 @property (nonatomic, weak, nullable) id<UITextInputDelegate> stu_inputDelegate;
 @property (nonatomic, strong, nullable) UITextInputStringTokenizer *stu_tokenizer;
 @end
@@ -222,7 +239,7 @@ static STU_INLINE NSRange stringRange(STULabelTextInputRange *range)
 
 // Positions are values. A position from a previous frame remains valid only
 // while its UTF-16 offset still fits the displayed document.
-static STULabelTextInputPosition *validTextPosition(UITextPosition *position, STULabelTextInputDocument *document)
+static STULabelTextInputPosition *validTextPosition(UITextPosition *position, STULabelDisplayedText *document)
 {
   if (![position isKindOfClass:STULabelTextInputPosition.class])
     return nil;
@@ -230,7 +247,7 @@ static STULabelTextInputPosition *validTextPosition(UITextPosition *position, ST
   return p.index <= document.length ? p : nil;
 }
 
-static STULabelTextInputRange *validTextRange(UITextRange *range, STULabelTextInputDocument *document)
+static STULabelTextInputRange *validTextRange(UITextRange *range, STULabelDisplayedText *document)
 {
   if (![range isKindOfClass:STULabelTextInputRange.class])
     return nil;
@@ -288,19 +305,14 @@ static STULabelTextInputRange *selectableRange(STULabelTextInputRange *requested
   return start == requested.start.index ? requested : clippedRange(end);
 }
 
-UITextRange *STULabelTextInputRangeForLink(STUTextLink *link)
-{
-  return textRange(link.rangeInTruncatedString);
-}
-
-static STULabelTextInputDocument *textInputDocument(STULabel *self)
+static STULabelDisplayedText *textInputDocument(STULabel *self)
 {
   STULabelTextInteraction *const interaction = [self stu_textInteractionCreatingIfNeeded:false];
-  if (STULabelTextInputDocument *const published = interaction.stu_document)
+  if (STULabelDisplayedText *const published = interaction.stu_document)
     return published;
   // A caller can query layout before first display, or enable selection on an already drawn label.
-  STULabelTextInputDocument *const document =
-      [[STULabelTextInputDocument alloc] initWithLabel:self textFrame:self.textFrame];
+  STULabelDisplayedText *const document = self.stu_displayedLinkDocument ?:
+      [[STULabelDisplayedText alloc] initWithLabel:self textFrame:self.textFrame];
   if (self.isSelectable)
     interaction.stu_document = document;
   return document;
@@ -308,17 +320,17 @@ static STULabelTextInputDocument *textInputDocument(STULabel *self)
 
 static STULabelTextInputRange *selectedTextRange(STULabel *self)
 {
-  return [self stu_textInteractionCreatingIfNeeded:false].stu_document.selectedTextRange;
+  return [self stu_textInteractionCreatingIfNeeded:false].stu_selection;
 }
 
 // MARK: - Text frame geometry
 
-static CGFloat lineOffset(STULabelTextInputDocument *document, const STUTextFrameLine *line, CGFloat x)
+static CGFloat lineOffset(STULabelDisplayedText *document, const STUTextFrameLine *line, CGFloat x)
 {
   return (x - document.frameOrigin.x) / __STUTextFrameGetData(document.textFrame)->textScaleFactor - line->originX;
 }
 
-static NSRange characterRangeAtPoint(STULabelTextInputDocument *document, const STUTextFrameLine *line, CGFloat x)
+static NSRange characterRangeAtPoint(STULabelDisplayedText *document, const STUTextFrameLine *line, CGFloat x)
 {
   using namespace stu_label;
   if (!line || line->width == 0)
@@ -340,7 +352,7 @@ static NSRange characterRangeAtPoint(STULabelTextInputDocument *document, const 
   return STUTextFrameRangeGetRangeInTruncatedString(static_cast<STUTextFrameGraphemeClusterRange>(cluster).range);
 }
 
-static const STUTextFrameLine *lineForPosition(STULabelTextInputDocument *document, NSUInteger index,
+static const STUTextFrameLine *lineForPosition(STULabelDisplayedText *document, NSUInteger index,
                                                UITextStorageDirection affinity)
 {
   const auto &frame = stu_label::textFrameRef(document.textFrame);
@@ -357,12 +369,12 @@ static const STUTextFrameLine *lineForPosition(STULabelTextInputDocument *docume
   return line;
 }
 
-static const STUTextFrameLine *lineForPosition(STULabelTextInputDocument *document, STULabelTextInputPosition *position)
+static const STUTextFrameLine *lineForPosition(STULabelDisplayedText *document, STULabelTextInputPosition *position)
 {
   return lineForPosition(document, position.index, position.affinity);
 }
 
-static const stu_label::TextInputLineCarets &lineCarets(STULabelTextInputDocument *document,
+static const stu_label::TextInputLineCarets &lineCarets(STULabelDisplayedText *document,
                                                        const STUTextFrameLine *line)
 {
   if (!document->_carets)
@@ -382,7 +394,7 @@ static CGRect lineBounds(const stu_label::TextFrameLine &line, CGPoint origin,
                     vertical.y().start, line.width * scales.textFrameScale, vertical.y().end - vertical.y().start);
 }
 
-static CGRect caretRect(STULabelTextInputDocument *document, STULabelTextInputPosition *position)
+static CGRect caretRect(STULabelDisplayedText *document, STULabelTextInputPosition *position)
 {
   const STUTextFrameLine *const line = lineForPosition(document, position);
   if (!line)
@@ -401,7 +413,7 @@ static CGRect caretRect(STULabelTextInputDocument *document, STULabelTextInputPo
 // UIKit attaches the two handles to edges of directional rectangles. Merging adjacent
 // highlights across a bidi boundary would discard the visual edge of a logical endpoint.
 template <typename Body>
-static void forEachSelectionRect(STULabelTextInputDocument *document, NSRange range,
+static void forEachSelectionRect(STULabelDisplayedText *document, NSRange range,
                                  bool firstLineOnly, Body body)
 {
   using namespace stu_label;
@@ -470,7 +482,7 @@ static void forEachSelectionRect(STULabelTextInputDocument *document, NSRange ra
 }
 
 // Hit testing first chooses an insertion line, including lines without glyphs.
-static const STUTextFrameLine *lineClosestToY(STULabelTextInputDocument *document, CGFloat y)
+static const STUTextFrameLine *lineClosestToY(STULabelDisplayedText *document, CGFloat y)
 {
   using namespace stu_label;
   const TextFrame &frame = textFrameRef(document.textFrame);
@@ -503,7 +515,7 @@ static const STUTextFrameLine *lineClosestToY(STULabelTextInputDocument *documen
   return closest;
 }
 
-static STULabelTextInputPosition *positionClosestToX(STULabelTextInputDocument *document,
+static STULabelTextInputPosition *positionClosestToX(STULabelDisplayedText *document,
                                                       const STUTextFrameLine *line, CGFloat x)
 {
   if (!line)
@@ -523,7 +535,7 @@ static NSUInteger characterIndexAtPosition(NSUInteger index, NSUInteger length, 
 }
 
 static NSWritingDirection
-baseWritingDirectionAtPosition(STULabelTextInputDocument *document, NSUInteger index, UITextStorageDirection direction)
+baseWritingDirectionAtPosition(STULabelDisplayedText *document, NSUInteger index, UITextStorageDirection direction)
 {
   const auto &frame = stu_label::textFrameRef(document.textFrame);
   if (frame.lineCount == 0)
@@ -533,7 +545,7 @@ baseWritingDirectionAtPosition(STULabelTextInputDocument *document, NSUInteger i
   return (NSWritingDirection)frame.lines()[lineIndex].paragraphBaseWritingDirection;
 }
 
-static STULabelTextInputPosition *positionInVerticalDirection(STULabelTextInputDocument *document,
+static STULabelTextInputPosition *positionInVerticalDirection(STULabelDisplayedText *document,
                                                               STULabelTextInputPosition *position,
                                                               UITextLayoutDirection direction,
                                                               NSInteger offset)
@@ -556,7 +568,7 @@ static STULabelTextInputPosition *positionInVerticalDirection(STULabelTextInputD
   return positionClosestToX(document, line + (up ? -offset : offset), x);
 }
 
-static STULabelTextInputPosition *positionInHorizontalDirection(STULabelTextInputDocument *document,
+static STULabelTextInputPosition *positionInHorizontalDirection(STULabelDisplayedText *document,
                                                                 STULabelTextInputPosition *position,
                                                                 UITextLayoutDirection direction,
                                                                 NSUInteger offset)
@@ -611,7 +623,7 @@ static STULabelTextInputPosition *positionInHorizontalDirection(STULabelTextInpu
   }
 }
 
-static NSRange characterRangeInDirection(STULabelTextInputDocument *document,
+static NSRange characterRangeInDirection(STULabelDisplayedText *document,
                                          STULabelTextInputPosition *position,
                                          UITextLayoutDirection direction)
 {
@@ -629,7 +641,7 @@ static NSRange characterRangeInDirection(STULabelTextInputDocument *document,
   return [string rangeOfComposedCharacterSequenceAtIndex:index];
 }
 
-static STULabelTextInputPosition *positionFarthestInDirection(STULabelTextInputDocument *document,
+static STULabelTextInputPosition *positionFarthestInDirection(STULabelDisplayedText *document,
                                                               STULabelTextInputRange *range,
                                                               UITextLayoutDirection direction)
 {
@@ -681,7 +693,7 @@ static STULabelTextInputPosition *lineTokenBoundary(const STUTextFrameLine *line
 // MARK: - Tokenization
 
 struct TextInputTokenizerQuery {
-  STULabelTextInputDocument *document = nil;
+  STULabelDisplayedText *document = nil;
   const STUTextFrameLine *line = nullptr;
   NSUInteger index = 0;
   UITextPosition *origin;
@@ -828,23 +840,30 @@ struct TextInputTokenizerQuery {
 }
 @end
 
+// MARK: - Interaction and selection lifetime
+
 @implementation STULabelTextInteraction {
   __weak STULabel *_label;
   UITextInteraction *_interaction;
-  bool _stu_isPublishingDocument;
+  __weak UIContextMenuConfiguration *_selectionMenu;
+  bool _publishingDocument;
 }
-
-@synthesize stu_interaction = _interaction;
 
 - (instancetype)initWithLabel:(STULabel *)label
 {
-  if ((self = [super init])) {
+  if ((self = [super init]))
     _label = label;
+  return self;
+}
+
+- (UITextInteraction *)stu_interaction
+{
+  if (!_interaction) {
     _interaction = [UITextInteraction textInteractionForMode:UITextInteractionModeNonEditable];
     _interaction.delegate = self;
-    _interaction.textInput = label;
+    _interaction.textInput = _label;
   }
-  return self;
+  return _interaction;
 }
 
 - (void)stu_invalidate
@@ -854,46 +873,89 @@ struct TextInputTokenizerQuery {
   _label = nil;
 }
 
-- (STUTextLinkArray *)stu_displayedLinks
-{
-  return _stu_document.links;
-}
-
 - (void)stu_textDidDisplay
 {
   STULabel *const label = _label;
-  STULabelTextInputDocument *const old = _stu_document;
-  if (!label || _stu_isPublishingDocument || (!label.isSelectable && !old.selectedTextRange))
+  if (!label || _publishingDocument)
     return;
-
-  STUTextFrame *const frame = label.textFrame;
-  if (old.textFrame == frame && CGPointEqualToPoint(old.frameOrigin, label.textFrameOrigin) &&
-      old.displayScale == label.layer.contentsScale)
+  if (!_stu_selection && !label.isSelectable) {
+    _stu_document = nil;
     return;
-
-  STULabelTextInputDocument *const next = [[STULabelTextInputDocument alloc] initWithLabel:label textFrame:frame];
-  const bool textChanged = old && ![old.string isEqualToString:next.string];
-  if (old.textFrame == frame) {
-    next->_carets = std::move(old->_carets);
-    next.selectedTextRange = old.selectedTextRange;
-  } else if (!textChanged) {
-    next.selectedTextRange = selectableRange(old.selectedTextRange, frame);
   }
-  const bool selectionChanged = old.selectedTextRange != next.selectedTextRange;
+
+  STULabelDisplayedText *const old = _stu_document;
+  STULabelDisplayedText *const linked = label.stu_displayedLinkDocument;
+  STUTextFrame *const frame = linked.textFrame ?: label.textFrame;
+  if (old.textFrame == frame && old.displayScale == label.layer.contentsScale && (!linked || linked == old)) {
+    [old moveToOrigin:label.textFrameOrigin];
+    return;
+  }
+
+  STULabelDisplayedText *const next = linked ?: [[STULabelDisplayedText alloc] initWithLabel:label textFrame:frame];
+  if (old.textFrame == frame) {
+    // Caret coordinates are relative to each line and survive view placement changes.
+    next->_carets = std::move(old->_carets);
+    _stu_document = next;
+    return;
+  }
+
   id<UITextInputDelegate> const delegate = _stu_inputDelegate;
-  _stu_isPublishingDocument = true;
+  const bool textChanged = old && (delegate || _stu_selection) &&
+      (old.length != next.length || ![old.string isEqualToString:next.string]);
+  STULabelTextInputRange *const selection = textChanged ? nil : selectableRange(_stu_selection, frame);
+  const bool selectionChanged = _stu_selection != selection;
+
+  // Queries in will-change callbacks must see the complete old presentation.
+  _publishingDocument = true;
   if (textChanged)
     [delegate textWillChange:label];
   if (selectionChanged)
     [delegate selectionWillChange:label];
   _stu_document = next;
+  _stu_selection = selection;
+  // Clipping a temporary selection still leaves it owned by the same menu.
+  if (!selection)
+    _selectionMenu = nil;
   if (textChanged)
     [delegate textDidChange:label];
   if (selectionChanged)
     [delegate selectionDidChange:label];
-  _stu_isPublishingDocument = false;
-  if (!label.isSelectable && !_stu_document.selectedTextRange)
+  _publishingDocument = false;
+  if (!_stu_selection && !label.isSelectable)
     _stu_document = nil;
+}
+
+- (void)stu_setSelection:(STULabelTextInputRange *)selection
+             inDocument:(STULabelDisplayedText *)document
+                   menu:(UIContextMenuConfiguration *)menu
+{
+  STULabel *const label = _label;
+  selection = selectableRange(selection, document.textFrame);
+  const bool changed = _stu_selection != selection && ![_stu_selection isEqual:selection];
+  id<UITextInputDelegate> const delegate = changed ? _stu_inputDelegate : nil;
+  [delegate selectionWillChange:label];
+  _stu_selection = selection;
+  _selectionMenu = selection ? menu : nil;
+  _stu_document = selection || label.isSelectable ? document : nil;
+  [delegate selectionDidChange:label];
+}
+
+- (void)stu_selectLink:(STUTextLink *)link
+            inDocument:(STULabelDisplayedText *)document
+               forMenu:(UIContextMenuConfiguration *)configuration
+{
+  // Leave a user's selection alone. A new menu may replace a temporary menu selection.
+  if (_stu_selection && !_selectionMenu)
+    return;
+  STULabelTextInputRange *const range = validTextRange(textRange(link.rangeInTruncatedString), document);
+  if (range)
+    [self stu_setSelection:range inDocument:document menu:configuration];
+}
+
+- (void)stu_endMenu:(UIContextMenuConfiguration *)configuration
+{
+  if (_selectionMenu == configuration)
+    [self stu_setSelection:nil inDocument:_stu_document menu:nil];
 }
 
 - (BOOL)interactionShouldBegin:(UITextInteraction *__unused)interaction atPoint:(CGPoint)point
@@ -922,7 +984,7 @@ struct TextInputTokenizerQuery {
 
 - (nullable NSString *)textInRange:(UITextRange *)range
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r)
     return nil;
@@ -940,21 +1002,10 @@ struct TextInputTokenizerQuery {
 - (void)setSelectedTextRange:(nullable UITextRange *)range
 {
   STULabelTextInteraction *const interaction = [self stu_textInteractionCreatingIfNeeded:range != nil];
-  STULabelTextInputDocument *const document = interaction.stu_document ?: (range ? textInputDocument(self) : nil);
-  STULabelTextInputRange *newRange = validTextRange(range, document);
-  if (range && !newRange)
-    return;
-  newRange = selectableRange(newRange, document.textFrame);
-  STULabelTextInputRange *const oldRange = document.selectedTextRange;
-  if (oldRange != newRange && ![oldRange isEqual:newRange]) {
-    id<UITextInputDelegate> const delegate = interaction.stu_inputDelegate;
-    [delegate selectionWillChange:self];
-    document.selectedTextRange = newRange;
-    interaction.stu_document = document;
-    [delegate selectionDidChange:self];
-  }
-  if (!self.isSelectable && !interaction.stu_document.selectedTextRange)
-    interaction.stu_document = nil;
+  STULabelDisplayedText *const document = range ? textInputDocument(self) : interaction.stu_document;
+  STULabelTextInputRange *const selection = validTextRange(range, document);
+  if (!range || selection)
+    [interaction stu_setSelection:selection inDocument:document menu:nil];
 }
 
 - (nullable UITextRange *)markedTextRange
@@ -985,7 +1036,7 @@ struct TextInputTokenizerQuery {
 
 - (nullable UITextRange *)textRangeFromPosition:(UITextPosition *)fromPosition toPosition:(UITextPosition *)toPosition
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputPosition *const from = validTextPosition(fromPosition, document);
   STULabelTextInputPosition *const to = validTextPosition(toPosition, document);
   if (!from || !to)
@@ -998,7 +1049,7 @@ struct TextInputTokenizerQuery {
 
 - (nullable UITextPosition *)positionFromPosition:(UITextPosition *)position offset:(NSInteger)offset
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputPosition *const p = validTextPosition(position, document);
   if (!p)
     return nil;
@@ -1015,7 +1066,7 @@ struct TextInputTokenizerQuery {
                                       inDirection:(UITextLayoutDirection)direction
                                            offset:(NSInteger)offset
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputPosition *const p = validTextPosition(position, document);
   if (!p || offset < 0)
     return nil;
@@ -1026,7 +1077,7 @@ struct TextInputTokenizerQuery {
 
 - (NSComparisonResult)comparePosition:(UITextPosition *)position toPosition:(UITextPosition *)other
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputPosition *const p = validTextPosition(position, document);
   STULabelTextInputPosition *const otherP = validTextPosition(other, document);
   if (!p || !otherP)
@@ -1036,7 +1087,7 @@ struct TextInputTokenizerQuery {
 
 - (NSInteger)offsetFromPosition:(UITextPosition *)from toPosition:(UITextPosition *)to
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputPosition *const start = validTextPosition(from, document);
   STULabelTextInputPosition *const end = validTextPosition(to, document);
   if (!start || !end)
@@ -1065,7 +1116,7 @@ struct TextInputTokenizerQuery {
 - (nullable UITextPosition *)positionWithinRange:(UITextRange *)range
                              farthestInDirection:(UITextLayoutDirection)direction
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r)
     return nil;
@@ -1075,7 +1126,7 @@ struct TextInputTokenizerQuery {
 - (nullable UITextRange *)characterRangeByExtendingPosition:(UITextPosition *)position
                                                 inDirection:(UITextLayoutDirection)direction
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputPosition *const p = validTextPosition(position, document);
   if (!p)
     return nil;
@@ -1088,7 +1139,7 @@ struct TextInputTokenizerQuery {
 - (NSWritingDirection)baseWritingDirectionForPosition:(UITextPosition *)position
                                           inDirection:(UITextStorageDirection)direction
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputPosition *const p = validTextPosition(position, document);
   return p ? baseWritingDirectionAtPosition(document, p.index, direction) : NSWritingDirectionNatural;
 }
@@ -1100,7 +1151,7 @@ struct TextInputTokenizerQuery {
 
 - (CGRect)firstRectForRange:(UITextRange *)range
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r)
     return CGRectZero;
@@ -1115,14 +1166,14 @@ struct TextInputTokenizerQuery {
 
 - (CGRect)caretRectForPosition:(UITextPosition *)position
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputPosition *const p = validTextPosition(position, document);
   return p ? caretRect(document, p) : CGRectZero;
 }
 
 - (NSArray<UITextSelectionRect *> *)selectionRectsForRange:(UITextRange *)range
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r || r.empty)
     return @[];
@@ -1137,13 +1188,13 @@ struct TextInputTokenizerQuery {
 
 - (nullable UITextPosition *)closestPositionToPoint:(CGPoint)point
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   return positionClosestToX(document, lineClosestToY(document, point.y), point.x);
 }
 
 - (nullable UITextPosition *)closestPositionToPoint:(CGPoint)point withinRange:(UITextRange *)range
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r)
     return nil;
@@ -1181,7 +1232,7 @@ struct TextInputTokenizerQuery {
 
 - (nullable UITextRange *)characterRangeAtPoint:(CGPoint)point
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   const NSRange range = characterRangeAtPoint(document, lineClosestToY(document, point.y), point.x);
   if (range.length == 0)
     return nil;
@@ -1191,7 +1242,7 @@ struct TextInputTokenizerQuery {
 - (nullable NSDictionary<NSAttributedStringKey, id> *)textStylingAtPosition:(UITextPosition *)position
                                                                 inDirection:(UITextStorageDirection)direction
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputPosition *const p = validTextPosition(position, document);
   if (!p || document.length == 0)
     return nil;
@@ -1201,7 +1252,7 @@ struct TextInputTokenizerQuery {
 
 - (nullable UITextPosition *)positionWithinRange:(UITextRange *)range atCharacterOffset:(NSInteger)offset
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r || offset < 0)
     return nil;
@@ -1216,7 +1267,7 @@ struct TextInputTokenizerQuery {
 
 - (NSInteger)characterOffsetOfPosition:(UITextPosition *)position withinRange:(UITextRange *)range
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputPosition *const p = validTextPosition(position, document);
   STULabelTextInputRange *const r = validTextRange(range, document);
   if (!p || !r || p.index < r.start.index || p.index > r.end.index)
@@ -1296,7 +1347,7 @@ struct TextInputTokenizerQuery {
 
 - (NSAttributedString *)attributedTextInRange:(UITextRange *)range
 {
-  STULabelTextInputDocument *const document = textInputDocument(self);
+  STULabelDisplayedText *const document = textInputDocument(self);
   STULabelTextInputRange *const r = validTextRange(range, document);
   if (!r)
     return [[NSAttributedString alloc] initWithString:@""];

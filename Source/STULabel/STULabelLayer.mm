@@ -962,6 +962,30 @@ public:
     return links_;
   }
 
+  STUTextLinkArray *linksForTextFrame(STUTextFrame *frame, CGPoint origin, CGFloat displayScale)
+  {
+    // Never trigger layout of pending text while hit-testing the displayed text.
+    if (textFrame_ == frame && textFrameInfoIsValidForCurrentSize_ &&
+        textFrameOrigin_ == origin && params_.displayScale() == displayScale)
+      return links().unretained;
+
+    const TextFrame &text = textFrameRef(frame);
+    if (!(text.flags & STUTextFrameHasLink))
+      return emptySTUTextLinkArray().unretained;
+    return STUTextLinkArrayCreateWithTextFrameOriginAndDisplayScale(
+        text, origin, TextFrameScaleAndDisplayScale{text, displayScale});
+  }
+
+  STUTextFrame *textFrameForDisplayedLinks(STUTextLinkArray *links)
+  {
+    if (!hasContent_ || links != links_)
+      return nil;
+    STUTextFrame *const frame = textFrame().unretained;
+    if (params_.releasesTextFrameAfterRendering && renderMode_ != LabelRenderMode::tiledSublayer)
+      releaseTextFrames();
+    return frame;
+  }
+
   /// MARK: - Properties not affecting layout
 
   void setOpaque(bool opaque)
@@ -2602,6 +2626,18 @@ STU_REENABLE_CLANG_WARNING
 - (STUTextLinkArray *)links
 {
   return impl.links().unretained;
+}
+
+- (STUTextLinkArray *)stu_linksForTextFrame:(STUTextFrame *)frame
+                                    origin:(CGPoint)origin
+                              displayScale:(CGFloat)displayScale
+{
+  return impl.linksForTextFrame(frame, origin, displayScale);
+}
+
+- (STUTextFrame *)stu_textFrameForDisplayedLinks:(STUTextLinkArray *)links
+{
+  return impl.textFrameForDisplayedLinks(links);
 }
 
 - (STUTextFrame *)textFrame

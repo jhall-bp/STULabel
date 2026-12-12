@@ -7,6 +7,7 @@
 #import "Internal/DynamicTypeFontScaling.h"
 
 #import "STULabelLayoutInfo-Internal.hpp"
+#import "STUTextFrame-Unsafe.h"
 
 #import "Internal/Color.hpp"
 #import "Internal/LabelParameters.hpp"
@@ -18,6 +19,7 @@
 
 #import <objc/runtime.h>
 
+#include <memory>
 #include "Internal/DefineUIntOnCatalystToWorkAroundGlobalNamespacePollution.h"
 
 using namespace stu;
@@ -515,9 +517,52 @@ API_UNAVAILABLE(tvos)
 
 static void updateLabelLinkObserversAfterLayoutChange(STULabel *label);
 static void updateLabelLinkObserversInLabelDealloc(STULabel *label);
-static void initializeContextMenuInteraction(STULabel *label);
 static void clearCurrentLabelTouch(STULabel *label);
 static void updateLayoutGuides(STULabel *label);
+
+namespace {
+// Publish links and their rendering inputs together. A released frame leaves
+// its link rectangles behind, so taps never have to lay out the next string.
+struct DisplayedLinks {
+  STULabelDisplayedText *document;
+  STUTextLinkArray *releasedLinks;
+  // An active selection may still own the frame. Reuse it for the menu's
+  // previews without extending its lifetime past the end of the selection.
+  __weak STULabelDisplayedText *selectionDocument;
+  STUTextFrameDrawingOptions *options;
+  STULabelDrawingBlock drawingBlock;
+  UITraitCollection *traits;
+
+  void releaseFrame(STULabelLayer *layer)
+  {
+    if (document) {
+      releasedLinks = [document linksForLayer:layer];
+      selectionDocument = document;
+      document = nil;
+    }
+  }
+
+  void publish(STULabel *label)
+  {
+    STULabelLayer *const layer = label.layer;
+    if (layer.releasesTextFrameAfterRendering) {
+      releasedLinks = layer.links;
+      selectionDocument = nil;
+      document = nil;
+    } else {
+      STUTextFrame *const frame = layer.textFrame;
+      if (document.textFrame == frame && document.displayScale == layer.contentsScale)
+        [document moveToOrigin:layer.textFrameOrigin];
+      else
+        document = [[STULabelDisplayedText alloc] initWithLabel:label textFrame:frame];
+      releasedLinks = nil;
+    }
+    options = STULabelLayerGetParams(layer).frozenDrawingOptions().unretained;
+    drawingBlock = layer.drawingBlock;
+    traits = layer.renderingTraitCollection;
+  }
+};
+} // namespace
 
 @implementation STULabel {
   // The layer is owned by the view and stays constant, so we can safely cache a reference.
@@ -552,7 +597,6 @@ static void updateLayoutGuides(STULabel *label);
     bool dragInteractionEnabled : 1;
     bool isSelectable : 1;
   } _bits;
-  STUTextFrameFlags _textFrameFlags;
   CGFloat _linkTouchAreaExtensionRadius;
   size_t _touchCount;
   size_t _accessibilityElementParagraphSeparationCharacterThreshold;
@@ -574,6 +618,7 @@ static void updateLayoutGuides(STULabel *label);
   id _activeLinkOrOverlayLayer;
   CGPoint _activeLinkContentOrigin;
   UIContextMenuInteraction *_contextMenuInteraction API_UNAVAILABLE(watchos, tvos);
+  std::unique_ptr<DisplayedLinks> _displayedLinks;
   STULabelDragInteraction *_dragInteraction API_UNAVAILABLE(watchos, tvos);
   STULabelTextInteraction *_textInteraction API_UNAVAILABLE(watchos, tvos);
   STULabelGhostingMaskLayer *_ghostingMaskLayer;
@@ -705,10 +750,8 @@ static void initCommon(STULabel *self)
                                                                                        link:canBeDraggedFromPoint:)];
     _bits.delegateRespondsToDragItemForLink = [delegate respondsToSelector:@selector(label:dragItemForLink:)];
   }
-  if (_bits.delegateRespondsToContextMenuConfigurationForLink && !_contextMenuInteraction &&
-      (_textFrameFlags & STUTextFrameHasLink)) {
-    initializeContextMenuInteraction(self);
-  }
+  if (_displayedLinks && _bits.delegateRespondsToContextMenuConfigurationForLink)
+    (void)self.contextMenuInteraction;
 }
 
 // MARK: - Layout related
@@ -1252,7 +1295,7 @@ STU_INLINE STUTextLink *__nullable activeLink(STULabel *self)
   if (!_activeLinkOrOverlayLayer || _bits.activeLinkOverlayIsHidden)
     return nil;
   STUTextLink *const link = activeLink(self);
-  return _activeLinkContentOrigin == _contentBounds.origin ? link : [_layer.links linkMatchingLink:link];
+  return _activeLinkContentOrigin == _contentBounds.origin ? link : [self.stu_displayedLinks linkMatchingLink:link];
 }
 
 static void addActiveLinkOverlay(STULabel *self, STULabelOverlayStyle *style, STUTextLink *link, bool hidden)
@@ -1349,7 +1392,7 @@ static void clearCurrentLabelTouch(STULabel *self)
   STUTextLink *link = activeLink(self);
   if (_activeLinkContentOrigin != _contentBounds.origin) {
     _activeLinkContentOrigin = _contentBounds.origin;
-    link = [_layer.links linkMatchingLink:link];
+    link = [self.stu_displayedLinks linkMatchingLink:link];
     STU_ASSERT(link != nil);
   }
   addActiveLinkOverlay(self, style, link, _bits.activeLinkOverlayIsHidden);
@@ -1400,10 +1443,32 @@ static NSURL *__nullable urlLinkAttribute(STUTextLink *__unsafe_unretained link)
 
 // MARK: - Touch event handling
 
+- (STULabelDisplayedText *)stu_displayedLinkDocument
+{
+  if (!_displayedLinks)
+    return nil;
+  if (_displayedLinks->document)
+    return _displayedLinks->document;
+  if (STULabelDisplayedText *const selected = _displayedLinks->selectionDocument)
+    return selected;
+  STUTextFrame *const frame = [_layer stu_textFrameForDisplayedLinks:_displayedLinks->releasedLinks];
+  if (!frame)
+    return nil;
+  STULabelDisplayedText *const document = [[STULabelDisplayedText alloc] initWithLabel:self textFrame:frame];
+  _displayedLinks->selectionDocument = document;
+  return document;
+}
+
+- (STUTextLinkArray *)stu_displayedLinks
+{
+  if (!_displayedLinks)
+    return STUTextLinkArray.emptyArray;
+  return _displayedLinks->releasedLinks ?: [_displayedLinks->document linksForLayer:_layer];
+}
+
 - (STUTextLink *)stu_interactiveLinkAtPoint:(CGPoint)point
 {
-  STUTextLinkArray *const links = _textInteraction.stu_displayedLinks ?: _layer.links;
-  return [links linkClosestToPoint:point maxDistance:_linkTouchAreaExtensionRadius];
+  return [self.stu_displayedLinks linkClosestToPoint:point maxDistance:_linkTouchAreaExtensionRadius];
 }
 
 - (BOOL)canBecomeFirstResponder
@@ -1502,54 +1567,47 @@ static NSURL *__nullable urlLinkAttribute(STUTextLink *__unsafe_unretained link)
   return true;
 }
 
-static const char *const associatedLinkKey = "STULabelLink";
+// The delegate owns the configuration's identifier and providers. Keep the source
+// link on the particular configuration or drag item that UIKit passes back to us.
+static char associatedLinkKey;
+
+static STUTextLink *__nullable associatedLink(id object)
+{
+  return objc_getAssociatedObject(object, &associatedLinkKey);
+}
+
+static void setAssociatedLink(id object, STUTextLink *__nullable link)
+{
+  objc_setAssociatedObject(object, &associatedLinkKey, link, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+}
 
 // MARK: - UIContextMenuInteraction
-
-static void initializeContextMenuInteraction(STULabel *self)
-{
-  STU_DEBUG_ASSERT(self->_contextMenuInteraction == nil);
-  self->_contextMenuInteraction = [[UIContextMenuInteraction alloc] initWithDelegate:self];
-  [self addInteraction:self->_contextMenuInteraction];
-}
 
 - (UIContextMenuInteraction *)contextMenuInteraction
 {
   if (!_contextMenuInteraction) {
-    initializeContextMenuInteraction(self);
+    _contextMenuInteraction = [[UIContextMenuInteraction alloc] initWithDelegate:self];
+    [self addInteraction:_contextMenuInteraction];
   }
   return _contextMenuInteraction;
-}
-
-STU_INLINE STUTextLink *__nullable contextMenuConfigurationLink(UIContextMenuConfiguration *configuration)
-    API_UNAVAILABLE(watchos, tvos)
-{
-  return objc_getAssociatedObject(configuration, associatedLinkKey);
-}
-
-STU_INLINE void setContextMenuConfigurationLink(UIContextMenuConfiguration *configuration, STUTextLink *link)
-    API_UNAVAILABLE(watchos, tvos)
-{
-  objc_setAssociatedObject(configuration, associatedLinkKey, link, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 - (nullable UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction *__unused)interaction
                                  configurationForMenuAtLocation:(CGPoint)location
 {
-  if (!_bits.delegateRespondsToContextMenuConfigurationForLink)
+  if (!_bits.isEnabled || !_bits.delegateRespondsToContextMenuConfigurationForLink)
     return nil;
-  if (!_bits.isEnabled)
-    return nil;
-  STUTextLink *const link =
-      self.activeLink ?: [self stu_interactiveLinkAtPoint:location];
+  STUTextLink *const link = [self stu_interactiveLinkAtPoint:location];
   if (!link || [_ghostingMaskLayer hasGhostedLink:link])
     return nil;
   UIContextMenuConfiguration *const configuration = [_delegate label:self
                                      contextMenuConfigurationForLink:link
                                                           atLocation:location];
   if (configuration) {
-    setContextMenuConfigurationLink(configuration, link);
-    self.selectedTextRange = STULabelTextInputRangeForLink(link);
+    setAssociatedLink(configuration, link);
+    if (STULabelDisplayedText *const document = self.stu_displayedLinkDocument) {
+      [[self stu_textInteractionCreatingIfNeeded:true] stu_selectLink:link inDocument:document forMenu:configuration];
+    }
   }
   return configuration;
 }
@@ -1558,21 +1616,21 @@ STU_INLINE void setContextMenuConfigurationLink(UIContextMenuConfiguration *conf
                                          configuration:(UIContextMenuConfiguration *)configuration
                  highlightPreviewForItemWithIdentifier:(id<NSCopying>)identifier
 {
-  return [self targetedPreviewForLink:contextMenuConfigurationLink(configuration) dragItem:nil];
+  return [self targetedPreviewForLink:associatedLink(configuration) dragItem:nil];
 }
 
 - (nullable UITargetedPreview *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
                                          configuration:(UIContextMenuConfiguration *)configuration
                  dismissalPreviewForItemWithIdentifier:(id<NSCopying>)identifier
 {
-  return [self targetedPreviewForLink:contextMenuConfigurationLink(configuration) dragItem:nil];
+  return [self targetedPreviewForLink:associatedLink(configuration) dragItem:nil];
 }
 
 - (void)contextMenuInteraction:(UIContextMenuInteraction *)interaction
        willEndForConfiguration:(UIContextMenuConfiguration *)configuration
                       animator:(id<UIContextMenuInteractionAnimating>)animator
 {
-  self.selectedTextRange = nil;
+  [_textInteraction stu_endMenu:configuration];
 }
 
 // MARK: - UIDragInteraction
@@ -1615,35 +1673,12 @@ static void setDragInteractionEnabled(STULabel *self, bool enabled)
     return;
   if (!_dragInteraction) {
     setDragInteractionEnabled(self, enabled);
-    if (enabled && (_textFrameFlags & STUTextFrameHasLink)) {
+    if (enabled && _displayedLinks) {
       initializeDragInteraction(self);
     }
   } else {
     _dragInteraction.enabled = enabled; // Will also set _bits.dragInteractionEnabled;
   }
-}
-
-STU_INLINE STUTextLink *__nullable dragItemLink(UIDragItem *item) API_UNAVAILABLE(watchos, tvos)
-{
-  return objc_getAssociatedObject(item, associatedLinkKey);
-}
-
-STU_INLINE void setDragItemLink(UIDragItem *item, STUTextLink *__nullable link) API_UNAVAILABLE(watchos, tvos)
-{
-  objc_setAssociatedObject(item, associatedLinkKey, link, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-}
-
-STU_INLINE
-STUTextLink *__nullable dragSessionCurrentlyLiftedLink(id<UIDragSession> session) API_UNAVAILABLE(watchos, tvos)
-{
-  return objc_getAssociatedObject(session, associatedLinkKey);
-}
-
-STU_INLINE
-void setDragSessionCurrentlyLiftedLink(id<UIDragSession> session, STUTextLink *__nullable link)
-    API_UNAVAILABLE(watchos, tvos)
-{
-  objc_setAssociatedObject(session, associatedLinkKey, link, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
 }
 
 - (NSArray<UIDragItem *> *)stu_dragItemsForPoint:(CGPoint)point session:(nullable id<UIDragSession>)session
@@ -1679,11 +1714,13 @@ void setDragSessionCurrentlyLiftedLink(id<UIDragSession> session, STUTextLink *_
       dragItem = [[UIDragItem alloc] initWithItemProvider:[[NSItemProvider alloc] initWithObject:url ?: image]];
     }
     if (!dragItem.previewProvider) {
-      STUTextFrame *const textFrame = _layer.textFrame;
+      STUTextFrame *const textFrame = image ? nil : self.stu_displayedLinkDocument.textFrame;
       dragItem.previewProvider = ^UIDragPreview * {
         if (image) {
           return [[UIDragPreview alloc] initWithView:[[UIImageView alloc] initWithImage:image]];
         }
+        if (!textFrame)
+          return [UIDragPreview previewForURL:(url ?: [NSURL URLWithString:@""]) title:nil];
         NSAttributedString *const originalAttributedString = textFrame.originalAttributedString;
         const NSRange rangeInOriginalString = link.rangeInOriginalString;
         NSAttributedString *title;
@@ -1700,8 +1737,8 @@ void setDragSessionCurrentlyLiftedLink(id<UIDragSession> session, STUTextLink *_
     }
   }
 
-  setDragItemLink(dragItem, link);
-  setDragSessionCurrentlyLiftedLink(session, link);
+  setAssociatedLink(dragItem, link);
+  setAssociatedLink(session, link);
 
   return [NSArray arrayWithObject:dragItem];
 }
@@ -1723,132 +1760,120 @@ void setDragSessionCurrentlyLiftedLink(id<UIDragSession> session, STUTextLink *_
   return [self stu_dragItemsForPoint:point session:session];
 }
 
+// MARK: - Shared link previews
+
+static STUTextFrameRange linkPreviewRange(STUTextFrame *frame, STUTextLink *link)
+{
+  const NSRange visible = link.rangeInTruncatedString;
+  const STUTextFrameRange range = [frame rangeForRangeInTruncatedString:visible];
+  if (!(__STUTextFrameGetData(frame)->flags & STUTextFrameIsTruncated))
+    return range;
+
+  // Include a single adjacent ellipsis, but leave custom truncation controls alone.
+  const STUTextFrameRange full = [frame rangeForRangeInOriginalString:link.rangeInOriginalString];
+  const NSRange expanded = STUTextFrameRangeGetRangeInTruncatedString(full);
+  if (expanded.length != visible.length + 1)
+    return range;
+  NSAttributedString *token = nil;
+  [frame getRangeInOriginalString:nil
+                  truncationToken:&token
+                     indexInToken:nil
+                         forIndex:expanded.location == visible.location ? range.end : full.start];
+  return [token.string isEqualToString:@"…"] ? full : range;
+}
+
+static UIColor *linkPreviewBackground(STUTextFrame *frame, NSRange range, NSDictionary *attributes,
+                                      STUTextFrameDrawingOptions *options)
+{
+  STUBackgroundAttribute *const background = options.highlightStyle.background;
+  if (background) {
+    const STUTextRange highlight = options.highlightRange;
+    const Range<UInt> highlighted = highlight.type == STURangeInTruncatedString
+        ? highlight.range
+        : STUTextFrameRangeGetRangeInTruncatedString([frame rangeForRangeInOriginalString:highlight.range]);
+    if (highlighted.contains(range))
+      return background.color;
+  }
+
+  // Only a uniform background can cover the entire lift preview.
+  const bool custom = attributes[STUBackgroundAttributeName] != nil;
+  NSAttributedStringKey const key = custom ? STUBackgroundAttributeName : NSBackgroundColorAttributeName;
+  if (!attributes[key])
+    return nil;
+  NSRange effective;
+  id const value = [frame.truncatedAttributedString attribute:key atIndex:range.location
+                                       longestEffectiveRange:&effective inRange:range];
+  if (effective.length != range.length)
+    return nil;
+  return custom ? static_cast<STUBackgroundAttribute *>(value).color : static_cast<UIColor *>(value);
+}
+
+static constexpr CGFloat previewPaddingX = 14, previewPaddingY = 10;
+
+static UIDragPreviewParameters *textPreviewParameters(STUTextRectArray *rects, CGPoint origin)
+{
+  // Keep UIKit's text lift animation, with the same rounded multi-line outline as the label.
+  UIDragPreviewParameters *const params = [[UIDragPreviewParameters alloc] initWithTextLineRects:@[]];
+  const CGAffineTransform transform = CGAffineTransformMakeTranslation(-origin.x, -origin.y);
+  const UIEdgeInsets insets = UIEdgeInsetsMake(-previewPaddingY, -previewPaddingX, -previewPaddingY, -previewPaddingX);
+  const CGPathRef path = [rects createPathWithEdgeInsets:insets
+                                           cornerRadius:previewPaddingX
+                extendTextLinesToCommonHorizontalBounds:true
+                                       fillTextLineGaps:true
+                                              transform:&transform];
+  params.visiblePath = [UIBezierPath bezierPathWithCGPath:path];
+  CFRelease(path);
+  return params;
+}
+
 - (nullable UITargetedDragPreview *)targetedPreviewForLink:(STUTextLink *)link dragItem:(nullable UIDragItem *)dragItem
 {
-  link = [_layer.links linkMatchingLink:link];
+  // A UIPreviewTarget needs a container in a window. The original link may also
+  // have moved or disappeared between highlighting and dismissal.
+  if (!link || !self.window)
+    return nil;
+  link = [self.stu_displayedLinks linkMatchingLink:link];
   if (!link)
     return nil;
 
-  STUTextFrame *const textFrame = _layer.textFrame;
+  STULabelDisplayedText *const document = self.stu_displayedLinkDocument;
+  if (!document)
+    return nil;
+  STUTextFrame *const frame = document.textFrame;
+  const CGPoint origin = document.frameOrigin;
+  const CGFloat scale = document.displayScale;
+  const STUTextFrameRange range = linkPreviewRange(frame, link);
+  const NSRange visible = STUTextFrameRangeGetRangeInTruncatedString(range);
+  NSDictionary *const attributes = [frame attributesAtIndexInTruncatedString:link.rangeInTruncatedString.location];
 
-  NSRange rangeInTruncatedString = link.rangeInTruncatedString;
-  STUTextFrameRange range = [textFrame rangeForRangeInTruncatedString:rangeInTruncatedString];
-  STUTextRectArray *rects = link;
-  NSDictionary *const attributes = [textFrame attributesAtIndexInTruncatedString:rangeInTruncatedString.location];
-
-  { // If the link was truncated with an ellipsis, we include the ellipsis in the range.
-    const STUTextFrameRange range2 = [textFrame rangeForRangeInOriginalString:link.rangeInOriginalString];
-    const NSRange rangeInTruncatedString2 = STUTextFrameRangeGetRangeInTruncatedString(range2);
-    if (rangeInTruncatedString2.length == rangeInTruncatedString.length + 1) {
-      const bool isTruncatedAtEnd = rangeInTruncatedString2.location == rangeInTruncatedString.location;
-      NSAttributedString *truncationToken = nil;
-      [textFrame getRangeInOriginalString:nil
-                          truncationToken:&truncationToken
-                             indexInToken:nil
-                                 forIndex:isTruncatedAtEnd ? range.end : range2.start];
-      if (truncationToken && [truncationToken.string isEqualToString:@"…"]) {
-        rangeInTruncatedString = rangeInTruncatedString2;
-        range = range2;
-        rects = [textFrame rectsForRange:range frameOrigin:_layer.textFrameOrigin displayScale:_layer.contentsScale];
-      }
-    }
-  }
-
-  STUTextFrameDrawingOptions *const drawingOptions = STULabelLayerGetParams(_layer).frozenDrawingOptions().unretained;
-
-  // We treat lone text attachment as inline images and use different preview parameters.
-
-  bool isAttachment = false;
-  const CGRect linkBounds = rects.bounds;
-  CGRect attachmentBounds = {};
-  if (rangeInTruncatedString.length == 1) {
-    STUTextAttachment *const attachment = attributes[STUAttachmentAttributeName];
-    if (attachment) {
-      isAttachment = true;
-      // For text attachments smaller than the full line height it looks better when the image view
-      // only uses the typographic bounds of the text attachment itself.
-      // (UITextView's targeted drag preview for small attachments is currently buggy.)
-      attachmentBounds = attachment.typographicBounds;
-      const CGFloat scale = _layer.layoutInfo.textScaleFactor;
-      attachmentBounds.origin.x *= scale;
-      attachmentBounds.origin.y *= scale;
-      attachmentBounds.size.width *= scale;
-      attachmentBounds.size.height *= scale;
-      attachmentBounds.origin.x += linkBounds.origin.x;
-      attachmentBounds.origin.y += [link baselineForRectAtIndex:0];
-    }
-  }
-  const CGFloat ex = isAttachment ? 0 : -14;
-  const CGFloat ey = isAttachment ? 0 : -10;
-  const CGRect bounds = !isAttachment ? CGRectInset(linkBounds, ex, ey) : attachmentBounds;
-  const CGFloat contentsScale = _layer.contentsScale;
-  const bool shouldTile = max(bounds.size.width, bounds.size.height) * contentsScale > 4096;
-
-  STULabelSubrangeView *const view =
-      [(shouldTile ? [STULabelTiledSubrangeView alloc] : [STULabelSubrangeView alloc]) init];
-  view.contentScaleFactor = contentsScale;
-  view.frame = bounds;
-  const CGPoint drawingOrigin = _layer.textFrameOrigin - bounds.origin;
-  [view setDrawingBlock:createLabelTextFrameDrawingBlock(textFrame,
-                                                        range,
-                                                        drawingOrigin,
-                                                        ContextBaseCTM_d{0},
-                                                        drawingOptions,
-                                                        _layer.drawingBlock,
-                                                        self.traitCollection)];
-
-  UIDragPreviewParameters *params = nil;
-  if (isAttachment) {
+  CGRect bounds;
+  UIDragPreviewParameters *params;
+  STUTextAttachment *const attachment = visible.length == 1 ? attributes[STUAttachmentAttributeName] : nil;
+  if (attachment) {
+    // Lift the actual attachment, including its baseline offset, without the surrounding line.
+    const CGFloat factor = __STUTextFrameGetData(frame)->textScaleFactor;
+    bounds = CGRectApplyAffineTransform(attachment.typographicBounds, CGAffineTransformMakeScale(factor, factor));
+    bounds.origin.x += link.bounds.origin.x;
+    bounds.origin.y += [link baselineForRectAtIndex:0];
     params = [[UIDragPreviewParameters alloc] init];
   } else {
-    // We use the initWithTextLineRects initializer because we want the text-optimized behaviour.
-    // In particular, we don't want the small zoom effect that we'd get with the other initializer.
-    params = [[UIDragPreviewParameters alloc] initWithTextLineRects:@[]];
-    // The current UIKit implementation seems to not properly round some of the corners of more
-    // complex line rect shapes, so we use our own implementation here.
-    const CGAffineTransform tf = CGAffineTransformMakeTranslation(-bounds.origin.x, -bounds.origin.y);
-    const CGPathRef path =
-        [rects createPathWithEdgeInsets:UIEdgeInsets{.top = ey, .left = ex, .bottom = ey, .right = ex}
-                                       cornerRadius:abs(min(ex, ey))
-            extendTextLinesToCommonHorizontalBounds:true
-                                   fillTextLineGaps:true
-                                          transform:&tf];
-    params.visiblePath = [UIBezierPath bezierPathWithCGPath:path];
-    CFRelease(path);
+    STUTextRectArray *const rects = NSEqualRanges(visible, link.rangeInTruncatedString)
+        ? link : [frame rectsForRange:range frameOrigin:origin displayScale:scale];
+    bounds = CGRectInset(rects.bounds, -previewPaddingX, -previewPaddingY);
+    params = textPreviewParameters(rects, bounds.origin);
   }
 
-  const auto rangeInTruncatedStringFor = [&](STUTextRange range) -> Range<UInt> {
-    return range.type == STURangeInTruncatedString
-               ? range.range
-               : STUTextFrameRangeGetRangeInTruncatedString([textFrame rangeForRangeInOriginalString:range.range]);
-  };
+  STUTextFrameDrawingOptions *const options = _displayedLinks->options;
+  const bool shouldTile = max(bounds.size.width, bounds.size.height) * scale > 4096;
+  STULabelSubrangeView *const view =
+      [(shouldTile ? [STULabelTiledSubrangeView alloc] : [STULabelSubrangeView alloc]) init];
+  view.contentScaleFactor = scale;
+  view.frame = bounds;
+  view.drawingBlock = createLabelTextFrameDrawingBlock(frame, range, origin - bounds.origin, ContextBaseCTM_d{0},
+                                                       options, _displayedLinks->drawingBlock, _displayedLinks->traits);
 
-  UIColor *backgroundColor = nil;
-  if (STUTextHighlightStyle *const highlightStyle = drawingOptions.highlightStyle;
-      highlightStyle && rangeInTruncatedStringFor(drawingOptions.highlightRange).contains(rangeInTruncatedString) &&
-      highlightStyle.background) {
-    backgroundColor = highlightStyle.background.color; // May be nil.
-  } else if (attributes) {
-    id bg = attributes[STUBackgroundAttributeName];
-    const bool isBackground = bg != nil;
-    if (!isBackground) {
-      bg = attributes[NSBackgroundColorAttributeName];
-    }
-    if (bg) {
-      NSRange attributeRange;
-      [textFrame.truncatedAttributedString
-                      attribute:(isBackground ? STUBackgroundAttributeName : NSBackgroundColorAttributeName)
-                        atIndex:rangeInTruncatedString.location
-          longestEffectiveRange:&attributeRange
-                        inRange:rangeInTruncatedString];
-      if (attributeRange.length >= rangeInTruncatedString.length) {
-        backgroundColor = isBackground ? static_cast<STUBackgroundAttribute *>(bg).color : static_cast<UIColor *>(bg);
-      }
-    }
-  }
-  if (!backgroundColor) {
-    backgroundColor = stu_label::colorByBlendingForegroundColor(self.tintColor, self.backgroundColor, 0.8);
-  }
+  UIColor *backgroundColor = linkPreviewBackground(frame, visible, attributes, options)
+      ?: stu_label::colorByBlendingForegroundColor(self.tintColor, self.backgroundColor, 0.8);
   id<STULabelDelegate> delegate = _delegate;
   if (dragItem && delegate &&
       [delegate respondsToSelector:@selector(label:backgroundColorForTargetedPreviewOfDragItem:withDefault:)]) {
@@ -1859,17 +1884,15 @@ void setDragSessionCurrentlyLiftedLink(id<UIDragSession> session, STUTextLink *_
   if (backgroundColor) {
     params.backgroundColor = backgroundColor;
   }
-  return [[UITargetedDragPreview alloc] initWithView:view
-                                          parameters:params
-                                              target:[[UIDragPreviewTarget alloc] initWithContainer:self
-                                                                                             center:view.center]];
+  UIDragPreviewTarget *const target = [[UIDragPreviewTarget alloc] initWithContainer:self center:view.center];
+  return [[UITargetedDragPreview alloc] initWithView:view parameters:params target:target];
 }
 
 - (UITargetedDragPreview *)dragInteraction:(UIDragInteraction *__unused)interaction
                      previewForLiftingItem:(UIDragItem *)item
                                    session:(id<UIDragSession> __unused)session API_UNAVAILABLE(watchos, tvos)
 {
-  return [self targetedPreviewForLink:dragItemLink(item) dragItem:item];
+  return [self targetedPreviewForLink:associatedLink(item) dragItem:item];
 }
 
 - (UITargetedDragPreview *)dragInteraction:(UIDragInteraction *__unused)interaction
@@ -1877,7 +1900,7 @@ void setDragSessionCurrentlyLiftedLink(id<UIDragSession> session, STUTextLink *_
                                withDefault:(UITargetedDragPreview *__unused)defaultPreview
     API_UNAVAILABLE(watchos, tvos)
 {
-  return [self targetedPreviewForLink:dragItemLink(item) dragItem:item];
+  return [self targetedPreviewForLink:associatedLink(item) dragItem:item];
 }
 
 - (void)stu_startedDragInteractionWithLink:(STUTextLink *)link
@@ -1912,10 +1935,10 @@ void setDragSessionCurrentlyLiftedLink(id<UIDragSession> session, STUTextLink *_
     willAnimateLiftWithAnimator:(id<UIDragAnimating>)animator
                         session:(id<UIDragSession>)session API_UNAVAILABLE(watchos, tvos)
 {
-  STUTextLink *const link = dragSessionCurrentlyLiftedLink(session);
+  STUTextLink *const link = associatedLink(session);
   if (!link)
     return;
-  setDragSessionCurrentlyLiftedLink(session, nil);
+  setAssociatedLink(session, nil);
   [self stu_startedDragInteractionWithLink:link];
   [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
     if (finalPosition == UIViewAnimatingPositionEnd)
@@ -1931,7 +1954,7 @@ void setDragSessionCurrentlyLiftedLink(id<UIDragSession> session, STUTextLink *_
   [animator addCompletion:^(UIViewAnimatingPosition finalPosition) {
     if (finalPosition != UIViewAnimatingPositionEnd)
       return;
-    [self stu_cancelledDragInteractionWithLink:dragItemLink(item)];
+    [self stu_cancelledDragInteractionWithLink:associatedLink(item)];
   }];
 }
 
@@ -1944,12 +1967,6 @@ void setDragSessionCurrentlyLiftedLink(id<UIDragSession> session, STUTextLink *_
 
 // MARK: - UITextInteraction
 
-static void initializeTextInteraction(STULabel *self)
-{
-  STU_DEBUG_ASSERT(self->_textInteraction == nil);
-  self->_textInteraction = [[STULabelTextInteraction alloc] initWithLabel:self];
-}
-
 - (UITextInteraction *)textInteraction
 {
   return [self stu_textInteractionCreatingIfNeeded:true].stu_interaction;
@@ -1958,7 +1975,7 @@ static void initializeTextInteraction(STULabel *self)
 - (STULabelTextInteraction *)stu_textInteractionCreatingIfNeeded:(bool)create
 {
   if (create && !_textInteraction) {
-    initializeTextInteraction(self);
+    _textInteraction = [[STULabelTextInteraction alloc] initWithLabel:self];
   }
   return _textInteraction;
 }
@@ -1974,10 +1991,11 @@ static void initializeTextInteraction(STULabel *self)
     return;
   if (selectable) {
     _bits.isSelectable = true;
-    [self addInteraction:self.textInteraction];
+    UITextInteraction *const interaction = self.textInteraction;
+    [self addInteraction:interaction];
     // STULabel handles links through the responder touch methods. Delaying ended touches in the
     // text interaction can otherwise make a failed selection gesture interfere with a link tap.
-    for (UIGestureRecognizer *const gesture in self.textInteraction.gesturesForFailureRequirements) {
+    for (UIGestureRecognizer *const gesture in interaction.gesturesForFailureRequirements) {
       gesture.delaysTouchesEnded = false;
     }
   } else {
@@ -2011,17 +2029,19 @@ static void initializeTextInteraction(STULabel *self)
                      inRect:(CGRect)contentBounds
 {
   _contentBounds = contentBounds;
-  _textFrameFlags = textFrameFlags;
+  if (textFrameFlags & STUTextFrameHasLink) {
+    if (!_displayedLinks)
+      _displayedLinks = std::make_unique<DisplayedLinks>();
+    _displayedLinks->publish(self);
+    if (_bits.delegateRespondsToContextMenuConfigurationForLink && !_contextMenuInteraction)
+      (void)self.contextMenuInteraction;
+    if (!_dragInteraction && _bits.dragInteractionEnabled)
+      initializeDragInteraction(self);
+  } else {
+    _displayedLinks.reset();
+  }
   [_textInteraction stu_textDidDisplay];
   updateLayoutGuides(self);
-  if (textFrameFlags & STUTextFrameHasLink) {
-    if (_bits.delegateRespondsToContextMenuConfigurationForLink && !_contextMenuInteraction) {
-      initializeContextMenuInteraction(self);
-    }
-    if (!_dragInteraction && _bits.dragInteractionEnabled) {
-      initializeDragInteraction(self);
-    }
-  }
   if (_activeLinkOrOverlayLayer || _ghostingMaskLayer) {
     STUTextLinkArray *const links = _layer.links;
     if (_activeLinkOrOverlayLayer) {
@@ -2056,7 +2076,15 @@ static void initializeTextInteraction(STULabel *self)
 - (void)labelLayer:(STULabelLayer *__unused)labelLayer didMoveDisplayedTextToRect:(CGRect)contentBounds
 {
   _contentBounds.origin = contentBounds.origin;
-  [_textInteraction stu_textDidDisplay];
+  if (_displayedLinks && _displayedLinks->releasedLinks)
+    _displayedLinks->releasedLinks = _layer.links;
+  STULabelDisplayedText *const document = _textInteraction.stu_document;
+  if (document || (_displayedLinks && _displayedLinks->document)) {
+    const CGPoint origin = _layer.textFrameOrigin;
+    [document moveToOrigin:origin];
+    if (_displayedLinks && _displayedLinks->document != document)
+      [_displayedLinks->document moveToOrigin:origin];
+  }
   updateLayoutGuides(self);
   if (_textFrameAccessibilityElement) {
     _textFrameAccessibilityElement.textFrameOriginInContainerSpace = _layer.textFrameOrigin;
@@ -2418,6 +2446,8 @@ static void initializeTextInteraction(STULabel *self)
 }
 - (void)setReleasesTextFrameAfterRendering:(bool)releasesTextFrameAfterRendering
 {
+  if (_displayedLinks && releasesTextFrameAfterRendering)
+    _displayedLinks->releaseFrame(_layer);
   _layer.releasesTextFrameAfterRendering = releasesTextFrameAfterRendering;
 }
 

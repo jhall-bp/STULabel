@@ -284,14 +284,22 @@ underline thickness is calculated based both on the original font and the substi
 
 - The way links embedded in the text are announced by Voice Over and the way links are navigable via Voice Over differ between `STULabel`,  `UILabel`  and `UITextView` and depend on the iOS version. Some of the relevant `UIAccessibility` API is private, which complicates the support in `STULabel`.
 
-### Other limitations
+### Selection and link menus
 
-- Set `label.selectable = true` to enable non-editable native text selection.
-  Selection and Copy operate on the currently displayed text, including non-link truncation-token
-  content. A link in a truncation token, such as a "more" control, is not selectable. Existing
-  link context menus take precedence, so selection must begin outside a link. Implement
-  `STULabelDelegate.label(_:contextMenuConfigurationForLink:at:)` to vend each link's
-  `UIContextMenuConfiguration`.
+- Set `label.isSelectable = true` in Swift to enable native, read-only text selection.
+  Selection and Copy use the displayed text, including any unlinked text in a truncation token.
+  Start a selection outside a link. A linked truncation control such as “more” stays interactive
+  and is excluded from selection.
+
+- Implement `STULabelDelegate.label(_:contextMenuConfigurationForLink:at:)` to return a
+  `UIContextMenuConfiguration` for a link. This works even when selection gestures are disabled.
+  If there’s no existing selection, the label temporarily selects the link’s selectable text.
+  Dismissing the menu clears only that temporary selection.
+  With `releasesTextFrameAfterRendering` enabled, a pending layout can make the old frame
+  unavailable. The delegate still receives the visible link, and the label skips the text
+  preview and temporary selection until the next draw.
+
+### Other limitations
 
 - `STULabel` and `STUTextFrame` don't support specifying an exclusion path, in contrast to  `UITextView` and `NSTextContainer`.
 
