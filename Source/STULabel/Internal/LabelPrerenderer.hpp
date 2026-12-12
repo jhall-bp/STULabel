@@ -130,6 +130,13 @@ public:
 
   bool hasShapedString() const { return hasShapedString_; }
 
+  /// Main-thread handoff only. A worker publishes shaping along with layout, even when
+  /// the caller never requested shapedText before freezing the prerenderer.
+  Unretained<STUShapedString* __nullable> shapedStringForLayer() const {
+    if (stringIsEmpty_ || (!hasShapedString_ && !completedLayout())) return nil;
+    return shapedString_;
+  }
+
   Unretained<STUShapedString* __nonnull> shapedString() {
     if (!hasShapedString_) {
       checkNotFrozen();

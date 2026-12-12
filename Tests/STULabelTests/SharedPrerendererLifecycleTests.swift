@@ -104,6 +104,23 @@ struct SharedPrerendererLifecycleTests {
   }
 
   @Test
+  func layersShareWorkerShapingBeforeImageDelivery() {
+    let source = STULabelPrerenderer(traitCollection: .current)
+    source.setSize(size, contentInsets: .zero)
+    source.attributedText = NSAttributedString(string: "Published text")
+    source.render(scheduler: { context, run in run(context) })
+    let first = STULabelLayer()
+    let second = STULabelLayer()
+    for layer in [first, second] {
+      layer.displaysAsynchronously = true
+      layer.configure(with: source)
+    }
+    #expect(!source.hasShapedText)
+    #expect(first.shapedText === second.shapedText)
+    #expect(first.shapedText.attributedString.string == "Published text")
+  }
+
+  @Test
   func fittingPreservesUnclippedSizeForOversizedInsets() {
     let renderer = STULabelPrerenderer(traitCollection: .current)
     let insets = UIEdgeInsets(top: 12, left: 20, bottom: 12, right: 20)
@@ -112,6 +129,46 @@ struct SharedPrerendererLifecycleTests {
     var result = CGSize.zero
     #expect(renderer.tryGet(sizeThatFits: &result, layoutInfo: nil))
     #expect(result == renderer.sizeThatFits)
+  }
+
+  @Test
+  func measurementReusesPublishedLayoutOnlyForCompatibleSizes() {
+    let prerenderer = STULabelPrerenderer(traitCollection: .current)
+    prerenderer.setSize(size, contentInsets: .zero)
+    prerenderer.maximumNumberOfLines = 0
+    prerenderer.attributedText = NSAttributedString(
+      string: "One two three four five", attributes: [.font: UIFont.systemFont(ofSize: 16)])
+    let frame = prerenderer.textFrame
+    let fitted = prerenderer.sizeThatFits
+    prerenderer.render(scheduler: { context, function in function(context) })
+    let layer = STULabelLayer()
+    layer.displaysAsynchronously = true
+    layer.configure(with: prerenderer)
+    // Layout is published but the main queue has not delivered the image yet.
+    #expect(layer.sizeThatFits(size) == fitted)
+    #expect(layer.textFrame.textFrame === frame)
+    let narrow = layer.sizeThatFits(CGSize(width: 70, height: 200))
+    #expect(narrow.height > fitted.height)
+  }
+
+  @Test(arguments: [false, true])
+  func changingLinkColorBeforeDeliveryRejectsOnlyImagesWithLinks(linked: Bool) async {
+    let prerenderer = STULabelPrerenderer(traitCollection: .current)
+    prerenderer.setSize(size, contentInsets: .zero)
+    prerenderer.attributedText = NSAttributedString(string: "Text", attributes: linked ? [.link: "link"] : [:])
+    prerenderer.render(scheduler: { context, function in function(context) })
+    let layer = STULabelLayer()
+    let delegate = SharedPrerenderDisplayDelegate()
+    layer.labelLayerDelegate = delegate
+    layer.displaysAsynchronously = true
+    layer.configure(with: prerenderer)
+    layer.overrideLinkColor = .blue
+    await withCheckedContinuation { continuation in
+      DispatchQueue.main.async { continuation.resume() }
+    }
+    withExtendedLifetime(layer) {
+      #expect(delegate.displayCount == (linked ? 0 : 1))
+    }
   }
 
   @Test

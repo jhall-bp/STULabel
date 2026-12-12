@@ -107,11 +107,11 @@ public:
   Type type() const { return type_; }
 
   bool completedLayout() const {
-    if (completedLayout_.load(std::memory_order_relaxed)) {
-      discard(completedLayout_.load(std::memory_order_acquire));
-      return true;
-    }
-    return false;
+    return completedLayout_.load(std::memory_order_acquire);
+  }
+
+  const LabelTextFrameInfo* completedLayoutInfo() const {
+    return completedLayout() ? &textFrameInfo_ : nullptr;
   }
 
   // \pre isMainThread()
