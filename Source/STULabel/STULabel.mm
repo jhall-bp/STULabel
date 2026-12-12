@@ -580,8 +580,8 @@ struct DisplayedLinks {
     bool hasIntrinsicContentWidth : 1;
     bool maxWidthIntrinsicContentSizeIsValid : 1;
     bool adjustsFontForContentSizeCategory : 1;
-    bool hasActiveLinkOverlayLayer : 1;
-    bool activeLinkOverlayIsHidden : 1;
+    bool activeLinkUsesCustomStyle : 1;
+    bool touchOutsideActiveLink : 1;
     bool isEnabled : 1;
     bool accessibilityElementRepresentsUntruncatedText : 1;
     bool accessibilityElementSeparatesLinkElements : 1;
@@ -614,8 +614,8 @@ struct DisplayedLinks {
   UILegibilityWeight _fontLegibilityWeight;
   UITouch *_currentTouch;
   STULabelOverlayStyle *_activeLinkOverlayStyle;
-  /// A STULabelLinkOverlayLayer if _bits.hasActiveLinkOverlayLayer, else a STUTextLink, or null.
-  id _activeLinkOrOverlayLayer;
+  STUTextLink *_activeLink;
+  STULabelLinkOverlayLayer *_activeLinkOverlayLayer;
   CGPoint _activeLinkContentOrigin;
   UIContextMenuInteraction *_contextMenuInteraction API_UNAVAILABLE(watchos, tvos);
   std::unique_ptr<DisplayedLinks> _displayedLinks;
@@ -1162,9 +1162,7 @@ static void updateDisplayedBackgroundColor(STULabel *__unsafe_unretained self)
   }
   if (traitsChanged) {
     _layer.displayedBackgroundColor = [_backgroundColor resolvedColorWithTraitCollection:traits].CGColor;
-    if (_bits.hasActiveLinkOverlayLayer) {
-      [(STULabelLinkOverlayLayer *)_activeLinkOrOverlayLayer updateColorsForTraitCollection:traits];
-    }
+    [_activeLinkOverlayLayer updateColorsForTraitCollection:traits];
     updateLayoutGuides(self);
   }
 }
@@ -1286,77 +1284,58 @@ static void tintColorMayHaveChanged(STULabel *__unsafe_unretained self) { update
 
 // MARK: - Active link overlay
 
-STU_INLINE STULabelLinkOverlayLayer *__nullable activeLinkOverlayLayer(STULabel *self)
-{
-  return !self->_bits.hasActiveLinkOverlayLayer ? nil : (STULabelLinkOverlayLayer *)self->_activeLinkOrOverlayLayer;
-}
-
-STU_INLINE STUTextLink *__nullable activeLink(STULabel *self)
-{
-  return self->_bits.hasActiveLinkOverlayLayer ? ((STULabelLinkOverlayLayer *)self->_activeLinkOrOverlayLayer).link
-                                               : self->_activeLinkOrOverlayLayer;
-}
-
 - (nullable STUTextLink *)activeLink
 {
-  if (!_activeLinkOrOverlayLayer || _bits.activeLinkOverlayIsHidden)
+  if (!_activeLink || _bits.touchOutsideActiveLink)
     return nil;
-  STUTextLink *const link = activeLink(self);
-  return _activeLinkContentOrigin == _contentBounds.origin ? link : [self.stu_displayedLinks linkMatchingLink:link];
+  return _activeLinkContentOrigin == _contentBounds.origin ? _activeLink
+                                                          : [self.stu_displayedLinks linkMatchingLink:_activeLink];
 }
 
-static void addActiveLinkOverlay(STULabel *self, STULabelOverlayStyle *style, STUTextLink *link, bool hidden)
+// Keep the link and its path in their original coordinates during origin-only moves.
+static CGPoint activeLinkTranslation(STULabel *self)
 {
-  STU_DEBUG_ASSERT(self->_activeLinkContentOrigin == self->_contentBounds.origin);
-  STULabelLinkOverlayLayer *overlay;
-  if (!self->_bits.hasActiveLinkOverlayLayer) {
-    overlay = [[STULabelLinkOverlayLayer alloc] initWithStyle:style link:link];
-    self->_activeLinkOrOverlayLayer = overlay;
-    self->_bits.hasActiveLinkOverlayLayer = true;
-    [self->_layer addSublayer:overlay];
-    self->_bits.activeLinkOverlayIsHidden = overlay.hidden;
-  } else {
-    overlay = self->_activeLinkOrOverlayLayer;
-    overlay.position = CGPointZero;
+  return self->_contentBounds.origin - self->_activeLinkContentOrigin;
+}
+
+static void applyActiveLinkOverlayStyle(STULabel *self, STULabelOverlayStyle *style)
+{
+  STULabelLinkOverlayLayer *overlay = self->_activeLinkOverlayLayer;
+  if (overlay) {
     overlay.overlayStyle = style;
-    overlay.link = link;
+  } else {
+    overlay = [[STULabelLinkOverlayLayer alloc] initWithStyle:style link:self->_activeLink];
+    self->_activeLinkOverlayLayer = overlay;
+    overlay.position = activeLinkTranslation(self);
+    [self->_layer addSublayer:overlay];
+    if (!self->_bits.touchOutsideActiveLink)
+      overlay.hidden = false;
   }
   [overlay updateColorsForTraitCollection:self.traitCollection];
-  if (self->_bits.activeLinkOverlayIsHidden != hidden) {
-    self->_bits.activeLinkOverlayIsHidden = hidden;
-    overlay.hidden = hidden;
-  }
 }
 
-static void removeActiveLinkOverlay(STULabel *self, bool keepActiveLink)
+static void removeActiveLinkOverlay(STULabel *self)
 {
-  if (!self->_bits.hasActiveLinkOverlayLayer)
+  if (!self->_activeLinkOverlayLayer)
     return;
-  self->_bits.activeLinkOverlayIsHidden = true;
-  STULabel *__weak weakSelf = self;
-  [activeLinkOverlayLayer(self) setHidden:true
-                  withAnimationCompletion:^(STULabelLinkOverlayLayer *overlay) {
-                    [overlay removeFromSuperlayer];
-                    STULabel *const label = weakSelf;
-                    if (!label || label->_activeLinkOrOverlayLayer != overlay)
-                      return;
-                    label->_activeLinkOrOverlayLayer = keepActiveLink ? overlay.link : nil;
-                    label->_bits.hasActiveLinkOverlayLayer = false;
-                    label->_bits.activeLinkOverlayIsHidden = false;
-                  }];
+  // The fading layer belongs to the superlayer until the animation finishes.
+  STULabelLinkOverlayLayer *const overlay = self->_activeLinkOverlayLayer;
+  self->_activeLinkOverlayLayer = nil;
+  [overlay setHidden:true withAnimationCompletion:^(STULabelLinkOverlayLayer *layer) {
+    [layer removeFromSuperlayer];
+  }];
 }
 
-static void updateActiveLinkOverlayIsHidden(STULabel *self)
+static void updateActiveLinkTouch(STULabel *self)
 {
   if (!self->_currentTouch)
     return;
-  const CGPoint point =
-      [self->_currentTouch locationInView:self] + (self->_activeLinkContentOrigin - self->_contentBounds.origin);
-  STUTextLink *const link = activeLink(self);
+  const CGPoint point = [self->_currentTouch locationInView:self] - activeLinkTranslation(self);
+  STUTextLink *const link = self->_activeLink;
   const STUIndexAndDistance iad = [link findRectClosestToPoint:point maxDistance:CGFLOAT_MAX];
   bool outOfArea = iad.distance > self->_linkTouchAreaExtensionRadius;
-  if (outOfArea && self->_bits.hasActiveLinkOverlayLayer) {
-    const UIEdgeInsets e = activeLinkOverlayLayer(self).overlayStyle.edgeInsets;
+  if (outOfArea && self->_activeLinkOverlayLayer) {
+    const UIEdgeInsets e = self->_activeLinkOverlayLayer.overlayStyle.edgeInsets;
     stu_label::Rect rect = [link rectAtIndex:iad.index];
     rect.x.start += min(e.left, 0.f);
     rect.x.end -= min(e.right, 0.f);
@@ -1364,52 +1343,38 @@ static void updateActiveLinkOverlayIsHidden(STULabel *self)
     rect.y.end -= min(e.bottom, 0.f);
     outOfArea = rect.distanceTo(point) > self->_linkTouchAreaExtensionRadius;
   }
-  if (outOfArea == self->_bits.activeLinkOverlayIsHidden)
+  if (outOfArea == self->_bits.touchOutsideActiveLink)
     return;
-  self->_bits.activeLinkOverlayIsHidden = outOfArea;
-  if (self->_bits.hasActiveLinkOverlayLayer) {
-    activeLinkOverlayLayer(self).hidden = outOfArea;
-  }
+  self->_bits.touchOutsideActiveLink = outOfArea;
+  self->_activeLinkOverlayLayer.hidden = outOfArea;
 }
 
 static void clearCurrentLabelTouch(STULabel *self)
 {
   self->_currentTouch = nil;
-  removeActiveLinkOverlay(self, false);
+  self->_activeLink = nil;
+  self->_bits.touchOutsideActiveLink = false;
+  removeActiveLinkOverlay(self);
 }
 
 - (void)setActiveLinkOverlayStyle:(nullable STULabelOverlayStyle *)style
 {
   if (style == _activeLinkOverlayStyle)
     return;
-  STULabelOverlayStyle *const oldStyle = _activeLinkOverlayStyle;
   _activeLinkOverlayStyle = style;
-  if (_bits.hasActiveLinkOverlayLayer) {
-    STULabelLinkOverlayLayer *const overlay = _activeLinkOrOverlayLayer;
-    if (style) {
-      // We don't overwrite the style if it was chosen by the delegate.
-      if (overlay.overlayStyle != oldStyle)
-        return;
-    } else {
-      removeActiveLinkOverlay(self, true);
-    }
-  }
-  if (!style || !_activeLinkOrOverlayLayer)
+  if (!_activeLink || _bits.activeLinkUsesCustomStyle)
     return;
-  STUTextLink *link = activeLink(self);
-  if (_activeLinkContentOrigin != _contentBounds.origin) {
-    _activeLinkContentOrigin = _contentBounds.origin;
-    link = [self.stu_displayedLinks linkMatchingLink:link];
-    STU_ASSERT(link != nil);
-  }
-  addActiveLinkOverlay(self, style, link, _bits.activeLinkOverlayIsHidden);
-  updateActiveLinkOverlayIsHidden(self);
+  if (style)
+    applyActiveLinkOverlayStyle(self, style);
+  else
+    removeActiveLinkOverlay(self);
+  updateActiveLinkTouch(self);
 }
 
 - (void)setLinkTouchAreaExtensionRadius:(CGFloat)radius
 {
   _linkTouchAreaExtensionRadius = clampFloatInput(radius);
-  updateActiveLinkOverlayIsHidden(self);
+  updateActiveLinkTouch(self);
 }
 
 // MARK: - Default link handling
@@ -1511,19 +1476,18 @@ static NSURL *__nullable urlLinkAttribute(STUTextLink *__unsafe_unretained link)
                                                               withDefault:_activeLinkOverlayStyle]
                                           : _activeLinkOverlayStyle;
   _currentTouch = touch;
+  _activeLink = link;
   _activeLinkContentOrigin = _contentBounds.origin;
-  if (!style) {
-    _activeLinkOrOverlayLayer = link;
-  } else {
-    addActiveLinkOverlay(self, style, link, false);
-  }
+  _bits.activeLinkUsesCustomStyle = style != _activeLinkOverlayStyle;
+  if (style)
+    applyActiveLinkOverlayStyle(self, style);
 }
 
 - (void)touchesMoved:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
 {
   if (!_currentTouch || ![touches containsObject:_currentTouch])
     return [super touchesMoved:touches withEvent:event];
-  updateActiveLinkOverlayIsHidden(self);
+  updateActiveLinkTouch(self);
 }
 
 - (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event
@@ -2055,21 +2019,18 @@ static UIDragPreviewParameters *textPreviewParameters(STUTextRectArray *rects, C
   }
   [_textInteraction stu_textDidDisplay];
   updateLayoutGuides(self);
-  if (_activeLinkOrOverlayLayer || _ghostingMaskLayer) {
+  if (_activeLink || _ghostingMaskLayer) {
     STUTextLinkArray *const links = _layer.links;
-    if (_activeLinkOrOverlayLayer) {
-      STUTextLink *const link = [links linkMatchingLink:activeLink(self)];
+    if (_activeLink) {
+      STUTextLink *const link = [links linkMatchingLink:_activeLink];
       if (!link) {
         clearCurrentLabelTouch(self);
       } else {
-        if (!_bits.hasActiveLinkOverlayLayer) {
-          _activeLinkOrOverlayLayer = link;
-        } else {
-          STULabelLinkOverlayLayer *const overlay = self->_activeLinkOrOverlayLayer;
-          overlay.link = link;
-          overlay.position = CGPointZero;
-        }
-        updateActiveLinkOverlayIsHidden(self);
+        _activeLink = link;
+        _activeLinkContentOrigin = _contentBounds.origin;
+        _activeLinkOverlayLayer.link = link;
+        _activeLinkOverlayLayer.position = CGPointZero;
+        updateActiveLinkTouch(self);
       }
     }
     if (self->_ghostingMaskLayer) {
@@ -2102,13 +2063,9 @@ static UIDragPreviewParameters *textPreviewParameters(STUTextRectArray *rects, C
   if (_textFrameAccessibilityElement) {
     _textFrameAccessibilityElement.textFrameOriginInContainerSpace = _layer.textFrameOrigin;
   }
-  if (_activeLinkOrOverlayLayer) {
-    if (_bits.hasActiveLinkOverlayLayer) {
-      const CGPoint position = {_activeLinkContentOrigin.x - contentBounds.origin.x,
-                                _activeLinkContentOrigin.y - contentBounds.origin.y};
-      activeLinkOverlayLayer(self).position = position;
-      updateActiveLinkOverlayIsHidden(self);
-    }
+  if (_activeLink) {
+    _activeLinkOverlayLayer.position = activeLinkTranslation(self);
+    updateActiveLinkTouch(self);
   }
   if (_ghostingMaskLayer) {
     CALayer *const contentLayer = _layer.stu_contentSublayer;
