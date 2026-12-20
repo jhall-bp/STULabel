@@ -447,6 +447,26 @@ struct TextFrameLineBreakingTests {
     }
   }
 
+  @Test
+  func hyphenationWithMissingFontAndFallbackGlyph() throws {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.hyphenationFactor = 1
+    let text = NSAttributedString(
+      string: "electroencephalogram", attributes: [.paragraphStyle: paragraph])
+    let options = STUTextFrameOptions { builder in
+      builder.lastHyphenationLocationInRangeFinder = { _, range in
+        STUHyphenationLocation(
+          index: range.contains(2) ? 2 : NSNotFound,
+          hyphen: UnicodeScalar("🌈").value, options: [])
+      }
+    }
+    let frame = textFrame(text, width: 56, options)
+    try #require(frame.lines.count > 1)
+    #expect(frame.lines[0].hasInsertedHyphen)
+    #expect(frame.lines[0].rangeInOriginalString == NSRange(0..<2))
+    #expect(frame.lines[0].width <= 56)
+  }
+
   @Test func `Finder-based hyphenation`() {
     let paraStyle = NSMutableParagraphStyle()
     paraStyle.hyphenationFactor = 1

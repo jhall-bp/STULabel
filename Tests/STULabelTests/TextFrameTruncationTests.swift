@@ -61,6 +61,24 @@ struct TruncationTests {
   }
 
   @Test
+  func fontlessTextUsesTheCoreTextRunFontForLayoutAndTruncation() throws {
+    let text = NSAttributedString(string: "No explicit attributes on this line.")
+    let line = CTLineCreateWithAttributedString(text)
+    let run = try #require((CTLineGetGlyphRuns(line) as? [CTRun])?.first)
+    let defaultFont = try #require(
+      (CTRunGetAttributes(run) as NSDictionary)[NSAttributedString.Key.font] as? UIFont)
+    let explicit = NSAttributedString(string: text.string, attributes: [.font: defaultFont])
+    let token = NSAttributedString(string: "[…]")
+    let implicitFrame = textFrame(text, width: 117, maxLineCount: 1, truncationToken: token)
+    let explicitFrame = textFrame(explicit, width: 117, maxLineCount: 1, truncationToken: token)
+    let result = implicitFrame.truncatedAttributedString
+    try #require(result.string.hasSuffix(token.string))
+    #expect(result.string == explicitFrame.truncatedAttributedString.string)
+    #expect(implicitFrame.layoutBounds == explicitFrame.layoutBounds)
+    #expect(result.attribute(.font, at: result.length - 1, effectiveRange: nil) as? UIFont == defaultFont)
+  }
+
+  @Test
   func shadowDrawingVisitsTheTruncationTokenOnlyOnItsOwnLine() throws {
     let shadow = NSShadow()
     shadow.shadowColor = UIColor.black

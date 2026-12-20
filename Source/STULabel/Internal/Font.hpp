@@ -205,6 +205,7 @@ private:
   CachedFontInfo(FontRef);
 };
 
+// This cache borrows font pointers. Their owners must outlive the cache.
 class LocalFontInfoCache {
 public:
   STU_INLINE
@@ -426,6 +427,7 @@ private:
 
 class LocalGlyphBoundsCache {
 public:
+  /// The caller must keep each font alive while the cache uses its pointer as a key.
   /// The returned reference is only guaranteed to be valid until the next call to a method of this
   /// class.
   FontFaceGlyphBoundsCache::Ref glyphBoundsCache(FontRef);

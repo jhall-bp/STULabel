@@ -342,10 +342,12 @@ createHyphenLine(const NSAttributedStringRef &originalAttributedString, GlyphRun
     CGGlyph hyphenGlyphs[2];
     const bool fontHasHyphen = CTFontGetGlyphsForCharacters(tg.font, hyphenChars, hyphenGlyphs, hyphenCharsCount);
     if (!fontHasHyphen) {
-      [attributedString
-          addAttribute:NSFontAttributeName
-                 value:originalAttributedString.attributeAtIndex(NSFontAttributeName, tg.stringRange.start)
-                 range:NSRange(Range{glyphStringLength, Count{hyphenCharsCount}})];
+      // With no explicit font, leave the choice of fallback font to Core Text.
+      if (id const font = originalAttributedString.attributeAtIndex(NSFontAttributeName, tg.stringRange.start)) {
+        [attributedString addAttribute:NSFontAttributeName
+                                 value:font
+                                 range:NSRange(Range{glyphStringLength, Count{hyphenCharsCount}})];
+      }
     }
 
     const CTTypesetterRef ts = CTTypesetterCreateWithAttributedStringAndOptions(
