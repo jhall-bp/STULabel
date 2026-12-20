@@ -349,7 +349,7 @@ STU_DEFINE_CHAR_INTEGER_TRAITS(wchar_t);
 STU_DEFINE_CHAR_INTEGER_TRAITS(char16_t);
 STU_DEFINE_CHAR_INTEGER_TRAITS(char32_t);
 
-#undef STU_DEFINE_INTEGER_CHAR_TRAITS
+#undef STU_DEFINE_CHAR_INTEGER_TRAITS
 
 template <typename T>
 constexpr bool isInteger = IntegerTraits<T>::isInteger;
@@ -431,7 +431,7 @@ namespace detail {
             typename F = RemoveCVReference<From>, typename T = RemoveCVReference<To>,
             bool convertible = isConvertible<From, To>,
             bool same = isSame<F, T>>
-  struct IsSafelyConvertibleImpl : BoolConstant<same> {};
+  struct IsSafelyConvertibleImpl : BoolConstant<convertible && same> {};
 
   template <typename From, typename To,
             typename F, typename T>

@@ -349,34 +349,34 @@ public:
   template <typename U>
     requires (isLessThanComparable<T, U> && !Optional<U>::isSpecialized)
   STU_CONSTEXPR
-  bool operator<(const Optional<U>& other) noexcept(isNothrowLessThanComparable<T, U>) {
+  bool operator<(const Optional<U>& other) const noexcept(isNothrowLessThanComparable<T, U>) {
     return !!other && (!*this || **this < *other);
   }
   template <typename U>
     requires (isLessThanComparable<U, T> && !Optional<U>::isSpecialized)
   STU_CONSTEXPR
-  bool operator>(const Optional<U>& other) noexcept(isNothrowLessThanComparable<U, T>) {
+  bool operator>(const Optional<U>& other) const noexcept(isNothrowLessThanComparable<U, T>) {
     return other < *this;
   }
   template <typename U>
     requires (isLessThanComparable<U, T> && !Optional<U>::isSpecialized)
   STU_CONSTEXPR
-  bool operator<=(const Optional<U>& other) noexcept(isNothrowLessThanComparable<U, T>) {
+  bool operator<=(const Optional<U>& other) const noexcept(isNothrowLessThanComparable<U, T>) {
     return !(other < *this);
   }
   template <typename U>
     requires (isLessThanComparable<T, U> && !Optional<U>::isSpecialized)
   STU_CONSTEXPR
-  bool operator>=(const Optional<U>& other) noexcept(isNothrowLessThanComparable<T, U>) {
+  bool operator>=(const Optional<U>& other) const noexcept(isNothrowLessThanComparable<T, U>) {
     return !(*this < other);
   }
 
   // We don't allow mixed optional and non-optional <, >, <=, >= comparisons.
 
-  template <typename U> bool operator< (const U& other) = delete;
-  template <typename U> bool operator> (const U& other) = delete;
-  template <typename U> bool operator<=(const U& other) = delete;
-  template <typename U> bool operator>=(const U& other) = delete;
+  template <typename U> bool operator< (const U& other) const = delete;
+  template <typename U> bool operator> (const U& other) const = delete;
+  template <typename U> bool operator<=(const U& other) const = delete;
+  template <typename U> bool operator>=(const U& other) const = delete;
 };
 
 template <typename T>
@@ -427,11 +427,16 @@ public:
   : pointer_(static_cast<U*>(other)) {}
 
   template <typename U>
-    requires (isConvertible<U*, T*>)
-  explicit(!isConst<T>) STU_CONSTEXPR
+    requires (isConvertible<const U*, T*>)
+  /* implicit */ STU_CONSTEXPR
   Optional(const Optional<U>& other) noexcept
   : pointer_(other ? &*other : nullptr) {}
 
+  template <typename U>
+    requires (!isConst<T> && isConvertible<U*, T*>)
+  explicit STU_CONSTEXPR
+  Optional(Optional<U>& other) noexcept
+  : pointer_(other ? &*other : nullptr) {}
 
   STU_CONSTEXPR_T
   Optional& operator=(None) noexcept {
@@ -775,12 +780,12 @@ public:
   OptionalBase& operator=(const OptionalBase& other)
     noexcept(isNothrowCopyAssignable<T> && isNothrowCopyConstructible<T>)
   {
-    if (other.hasValue()) {
-      if (!this->hasValue()) {
-        this->constructValue(other.value());
-      } else {
-        this->value() = other.value();
-      }
+    if (!other.hasValue()) {
+      if (this->hasValue()) this->clearValue();
+    } else if (!this->hasValue()) {
+      this->constructValue(other.value());
+    } else {
+      this->value() = other.value();
     }
     return *this;
   }

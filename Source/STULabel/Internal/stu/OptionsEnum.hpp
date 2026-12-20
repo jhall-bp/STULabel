@@ -36,8 +36,12 @@ namespace OptionsEnumOperators {
     requires (isOptionsEnum<Enum>)
   STU_CONSTEXPR_T
   EnumBitwiseOpResult<Enum> operator~(Enum value) {
-    return EnumBitwiseOpResult<Enum>{
-             static_cast<Enum>(~static_cast<UnderlyingType<Enum>>(value))};
+    using U = UnderlyingType<Enum>;
+    if constexpr (isSame<U, bool>) {
+      return EnumBitwiseOpResult<Enum>{static_cast<Enum>(!value)};
+    } else {
+      return EnumBitwiseOpResult<Enum>{static_cast<Enum>(~static_cast<U>(value))};
+    }
   }
 
   template <typename Enum, typename T>

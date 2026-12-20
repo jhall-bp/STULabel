@@ -2,15 +2,67 @@
 
 #include "stu/Utility.hpp"
 #include "stu/Optional.hpp"
+#include "stu/OptionsEnum.hpp"
 #include "stu/UniquePtr.hpp"
 
 #include "TestUtils.hpp"
 
 #include <random>
+#include <string>
 
 using namespace stu;
 
 TEST_CASE_START(UtilityTests)
+
+TEST(SafeConversions)
+{
+  static_assert(isSafelyConvertible<int&, const int&>);
+  static_assert(!isSafelyConvertible<const int&, int&>);
+  static_assert(!isSafelyConvertible<int, int&>);
+  static_assert(!isSafelyConvertible<const UniquePtr<int>&, UniquePtr<int>>);
+  static_assert(isSafelyConvertible<UniquePtr<int>&&, UniquePtr<int>>);
+  static_assert(!isCallable<const int&(), int&()>);
+  static_assert(isSafelyConvertible<UInt16, Int32>);
+  static_assert(!isSafelyConvertible<Int32, UInt16>);
+}
+
+TEST(ParameterAssignment)
+{
+  static_assert(!isAssignable<Count<Int16>&, Count<Int32>>);
+  static_assert(!isAssignable<Capacity<Int16>&, Capacity<Int32>>);
+  Count<Int> count{1};
+  count = Int{2};
+  CHECK_EQ(count.value, 2);
+  CHECK(&(count = Count<Int32>{3}) == &count);
+  CHECK_EQ(count.value, 3);
+  Capacity<Int> capacity{4};
+  CHECK(&(capacity = Capacity<Int32>{5}) == &capacity);
+  CHECK_EQ(capacity.value, 5);
+}
+
+TEST(BooleanOptions)
+{
+  enum class Flag : bool { off, on };
+  static_assert(static_cast<Flag>(~Flag::on) == Flag::off);
+  static_assert(static_cast<Flag>(~Flag::off) == Flag::on);
+  static_assert(static_cast<Flag>(~(Flag::on | Flag::off)) == Flag::off);
+}
+
+TEST(CopyEmptyOptional)
+{
+  const Optional<std::string> empty;
+  Optional<std::string> value{inPlace, "text"};
+  CHECK(value > empty);
+  CHECK(empty < value);
+  static_assert(!isConstructible<Optional<std::string&>, decltype(empty)&>);
+  {
+    Optional<std::string&> mutableRef{value};
+    *mutableRef = "updated";
+    CHECK(*value == "updated");
+  }
+  value = empty;
+  CHECK(!value);
+}
 
 TEST(ClearOptionalReference)
 {
@@ -198,6 +250,7 @@ TEST(RoundUpToMultipleOf)
 
 TEST(IsAligned)
 {
+  using stu::UInt;
   UInt n = 0;
   CHECK(isAligned<UInt>(&n));
   CHECK(isAligned<alignof(UInt)>(&n));

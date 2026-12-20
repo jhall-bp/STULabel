@@ -29,11 +29,6 @@ struct Count : Parameter<Count<Int>, Int> {
     requires (isSafelyConvertible<T, Int>)
   /* implicit */ STU_CONSTEXPR_T
   Count(Count<T> other) : Base{other.value} {}
-
-  template <typename T>
-    requires (isSafelyConvertible<T, Int>)
-  /* implicit */ STU_CONSTEXPR_T
-  Count& operator=(const Count<T> other) { return *this = other.value; }
 };
 template <typename Int> Count(Int value) -> Count<Int>;
 
@@ -47,11 +42,6 @@ struct Capacity : Parameter<Capacity<Int>, Int> {
     requires (isSafelyConvertible<T, Int>)
   /* implicit */ STU_CONSTEXPR_T
   Capacity(Capacity<T> other) : Base{other.value} {}
-
-  template <typename T>
-    requires (isSafelyConvertible<T, Int>)
-  /* implicit */ STU_CONSTEXPR_T
-  Capacity& operator=(const Capacity<T> other) { return *this = other.value; }
 };
 template <typename Int> Capacity(Int value) -> Capacity<Int>;
 
