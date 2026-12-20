@@ -6,6 +6,34 @@ import Testing
 
 @MainActor
 struct TextFrameLayoutInfoTests {
+  @Test
+  func pathRectangularityAccountsForPartialAndSeparatedSpans() throws {
+    func frame(_ s: String) -> STUTextFrame {
+      let text = NSAttributedString(string: s, attributes: [.font: UIFont.systemFont(ofSize: 18)])
+      let shaped = STUShapedString(text, defaultBaseWritingDirection: .leftToRight)
+      return STUTextFrame(shaped, size: CGSize(width: 320, height: 200), displayScale: 2)
+    }
+    for (s, end) in [("A\nSecond sentence", 8), ("abc אבג def", 5)] {
+      let f = frame(s)
+      let selected = f.range(forRangeInOriginalString: NSRange(0..<end))
+      let rects = f.rects(for: selected, frameOrigin: .zero)
+      try #require(rects.rectCount == 2)
+      let first = rects.rect(at: 0)
+      let second = rects.rect(at: 1)
+      let outside = CGPoint(x: (first.maxX + second.maxX) / 2, y: first.midY)
+      let gap = CGPoint(x: (first.maxX + second.minX) / 2, y: first.midY)
+      let point = rects.textLineRange.length == 1 ? gap : outside
+      let path = rects.createPath(with: .zero, cornerRadius: 0, extendTextLinesToCommonHorizontalBounds: true,
+                                  fillTextLineGaps: true, transform: nil)
+      #expect(rects.bounds.contains(point))
+      #expect(!path.contains(point))
+      #expect(!rects.pathWithTextLinesExtendedToCommonHorizontalBoundsAndFilledTextLineGapsIsRectangular,
+              "Unexpected rectangle for \(s)")
+      let all = f.rects(for: f.indices, frameOrigin: .zero)
+      #expect(all.pathWithTextLinesExtendedToCommonHorizontalBoundsAndFilledTextLineGapsIsRectangular)
+    }
+  }
+
   private func expectEqual(
     _ actual: CGFloat, _ expected: CGFloat, accuracyInULP: CGFloat,
     sourceLocation: SourceLocation = #_sourceLocation
@@ -522,6 +550,22 @@ struct TextFrameLayoutInfoTests {
 
       assertLayoutInfoConsistency(tf)
     })()
+  }
+
+  @Test
+  func hitTestingEmptyLinesWithDifferentIndents() {
+    let style = NSMutableParagraphStyle()
+    style.firstLineHeadIndent = 20
+    let string = NSMutableAttributedString(string: "\n\n")
+    string.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 1, length: 1))
+    let frame = STUTextFrame(
+      STUShapedString(string), size: CGSize(width: 100, height: 100), displayScale: 2)
+    #expect(frame.layoutBounds.width == 20)
+    #expect(frame.lines.allSatisfy { $0.width == 0 })
+    let hit = frame.rangeOfGraphemeCluster(
+      closestTo: CGPoint(x: 40, y: 20), ignoringTrailingWhitespace: true, frameOrigin: .zero)
+    #expect(hit.range == frame.indices.lowerBound..<frame.indices.lowerBound)
+    #expect(hit.bounds == .zero)
   }
 
   @Test

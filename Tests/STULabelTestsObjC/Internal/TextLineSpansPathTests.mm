@@ -129,7 +129,7 @@ Vector<TextLineSpan> createSpansForStars(CGFloat nonStarWidth, CGFloat starWidth
         x += starWidth;
       }
       vector.append(TextLineSpan{
-          .x = range(xStart, x), .lineIndex = lineIndex, .isLeftEndOfLine = vector.count() == lineStartSpanIndex});
+          .x = range(xStart, x), .isLeftEndOfLine = vector.count() == lineStartSpanIndex, .lineIndex = lineIndex});
     } else { // c == '\n'
       lineIndex += 1;
       x = 0;
@@ -240,8 +240,8 @@ using VP = TextLineVerticalPosition;
   }
   {
     auto path =
-        createPathWithSpans({{.x = {1, 3}, .lineIndex = 0, .isLeftEndOfLine = true, .isRightEndOfLine = true},
-                             {.x = {1.5, 2.5}, .lineIndex = 1, .isLeftEndOfLine = true, .isRightEndOfLine = true}},
+        createPathWithSpans({{.x = {1, 3}, .isLeftEndOfLine = true, .lineIndex = 0, .isRightEndOfLine = true},
+                             {.x = {1.5, 2.5}, .isLeftEndOfLine = true, .lineIndex = 1, .isRightEndOfLine = true}},
                             vs,
                             {.fillTextLineGaps = true, .shouldExtendToCommonBounds = true});
     [self assertLinearCGPath:*path equals:{{{3, t(0)}, {3, b(1)}, {1, b(1)}, {1, t(0)}}}];

@@ -100,7 +100,7 @@ Int adjustTextLineSpansByHorizontalInsetsAndReturnNewCount(ArrayRef<TextLineSpan
   return n;
 }
 
-void extendTextLinesToCommonHorizontalBounds(ArrayRef<TextLineSpan> spans)
+Range<Float64> commonHorizontalTextLineBounds(ArrayRef<const TextLineSpan> spans)
 {
   Float64 minX = infinity<Float64>;
   Float64 maxX = -infinity<Float64>;
@@ -112,15 +112,14 @@ void extendTextLinesToCommonHorizontalBounds(ArrayRef<TextLineSpan> spans)
       maxX = max(maxX, span.x.end);
     }
   }
-  if (minX == infinity<Float64> && maxX == -infinity<Float64>)
-    return;
+  return {minX, maxX};
+}
+
+void extendTextLinesToCommonHorizontalBounds(ArrayRef<TextLineSpan> spans)
+{
+  const auto common = commonHorizontalTextLineBounds(spans);
   for (auto &span : spans) {
-    if (span.isLeftEndOfLine) {
-      span.x.start = minX;
-    }
-    if (span.isRightEndOfLine) {
-      span.x.end = maxX;
-    }
+    span.x = span.extendedX(common);
   }
 }
 
@@ -161,9 +160,9 @@ static TempArray<TaggedStringRange> findTaggedStringRanges(ArrayRef<const TextFr
         }
       }
       buffer.append(TaggedStringRange{
-          .rangeInTruncatedString = rangeInTruncatedString,
           .rangeInOriginalString =
               !range.isTruncationTokenRange ? range.stringRange : para.excisedRangeInOriginalString(),
+          .rangeInTruncatedString = rangeInTruncatedString,
           .paragraphIndex = para.paragraphIndex,
           .tagIndex = tagIndex,
           .tag = tag,

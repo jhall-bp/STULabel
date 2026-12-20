@@ -75,7 +75,7 @@ auto TextFrame::rangeOfGraphemeClusterClosestTo(Point<Float64> point,
     updateClosestLineIndex(line);
   }
   if (closestLineIndex < 0) {
-    STU_DEBUG_ASSERT(false && "we shouldn't get here");
+    // Different paragraph indents can give a frame nonzero width even when every line is empty.
     goto Empty;
   }
   // If the point lies outside the typographic bounds of any line, a glyph in a line above or below
