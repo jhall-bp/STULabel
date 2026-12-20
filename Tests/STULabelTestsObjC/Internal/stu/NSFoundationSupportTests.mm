@@ -65,6 +65,7 @@ TEST(ConvertingRefCountedPointers)
 
 TEST(RangeConversion)
 {
+  using stu::UInt;
   XCTAssertEqual(Range<UInt>(NSRange{.location = 1, .length = 2}), Range<UInt>(1, 3));
   {
     const auto range = NSRange(Range<UInt>(1, 3));

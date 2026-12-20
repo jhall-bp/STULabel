@@ -571,6 +571,7 @@ class ReversedArrayRef
       : public ArrayBase<ReversedArrayRef<ArrayRef>,
                          typename ArrayRef::ValueRef,
                          typename ArrayRef::ValueRef,
+                         ReversedArrayRef<ArrayRef>,
                          ReversedArrayRef<ArrayRef>>
 {
 public:

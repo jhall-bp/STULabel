@@ -18,23 +18,32 @@ TEST(LastIndexWhere)
   const int values[] = {1, 2, 1, 3};
   const ArrayRef array{values};
   const auto isOne = [](int value) { return value == 1; };
+  CHECK(array[$ + (-2)] == 1);
+  CHECK(array[(-1) + $] == 3);
   CHECK(array.lastIndexWhere(isOne) == 2);
   CHECK(array.lastIndexWhere({0, 2}, isOne) == 0);
   CHECK(array.lastIndexWhere({1, $ - 1}, isOne) == 2);
   CHECK(array.lastIndexWhere({$ - 1, $}, isOne) == none);
 }
 
-/*
-TEST(FixedArray) {
+TEST(FixedArray)
+{
   using Fixed = stu::Fixed;
-  constexpr Array<Int, Fixed, 3> array = {1, 2, 3}; // This stopped compiling.
   static_assert(sizeof(Array<Int, Fixed, 3>) == 3*sizeof(Int));
-  static_assert(array[0] == 1);
-  static_assert(array[1] == 2);
-  static_assert(array[$ - 1] == 3);
   static_assert(sizeof(std::tuple<Int, Array<Int, Fixed, 0>>) == sizeof(Int));
+  Array<Int, Fixed, 3> array;
+  Int value = 0;
+  for (Int& element : array) {
+    element = ++value;
+  }
+  const auto& values = array;
+  CHECK_EQ(values.end(), values.begin() + 3);
+  CHECK_EQ(values[0], 1);
+  CHECK_EQ(values[1], 2);
+  CHECK_EQ(values[$ - 1], 3);
+  const Array<Int, Fixed, 0> empty;
+  CHECK_EQ(empty.begin(), empty.end());
 }
- */
 
 TEST(AllocatedArray)
 {
@@ -105,6 +114,22 @@ TEST(AllocatedArray)
 
   CHECK_EQ(TestValue::liveValueCount(), 0);
   CHECK_EQ(MoveOnlyAllocatorRef::Allocator::instance.allocationCount(), 0);
+}
+
+TEST(ReversedArray)
+{
+  const int values[] = {1, 2, 3, 4};
+  const auto reversed = ArrayRef{values}.reversed();
+  const auto middle = reversed[{1, $ - 1}];
+  CHECK_EQ(middle.count(), 2);
+  CHECK_EQ(middle[0], 3);
+  CHECK_EQ(middle[1], 2);
+
+  auto i = reversed.begin();
+  CHECK_EQ(*i++, 4);
+  CHECK_EQ(*i--, 3);
+  CHECK_EQ(i, reversed.begin());
+  CHECK_EQ(*(reversed.end() - 1), 1);
 }
 
 TEST_CASE_END

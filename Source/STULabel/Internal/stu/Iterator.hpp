@@ -20,7 +20,7 @@ namespace detail {
 template <typename IteratorCategory, typename T>
 constexpr bool isIterator = appliedIsTrue<detail::IsIteratorImpl, IteratorCategory, T>;
 
-template <typename IteratorCategory, typename T>
+template <typename T>
 constexpr bool isInputIterator = isIterator<std::input_iterator_tag, T>;
 
 template <typename T>
@@ -31,11 +31,6 @@ constexpr bool isBidirectionalIterator = isIterator<std::bidirectional_iterator_
 
 template <typename T>
 constexpr bool isRandomAccessIterator = isIterator<std::random_access_iterator_tag, T>;
-
-namespace detail {
-  template <typename T>
-  using IteratorReferenceTypeImpl = typename std::iterator_traits<T>::reference;
-}
 
 namespace detail {
   template <typename Iterator>
@@ -199,6 +194,9 @@ class ReversedIterator
 public:
   using Difference = typename Base::Difference;
   using Reference = typename Base::Reference;
+  using Base::operator++;
+  using Base::operator--;
+  using Base::operator-;
 
   Iterator reversed{};
 
@@ -287,6 +285,9 @@ protected:
   using Base::isRandomAccessIterator;
 public:
   using Difference = typename Base::Difference;
+  using Base::operator++;
+  using Base::operator--;
+  using Base::operator-;
 
   T value{};
 
@@ -314,10 +315,10 @@ public:
     return *this;
   }
 
-  template <bool enable = isBidirectionalIterator>
-    requires (enable)
   STU_CONSTEXPR
-  CountingIterator& operator--() noexcept(isNothrowDecrementable<T>) {
+  CountingIterator& operator--() noexcept(isNothrowDecrementable<T>)
+    requires (isBidirectionalIterator)
+  {
     --value;
     return *this;
   }
@@ -325,7 +326,7 @@ public:
   template <bool enable = isRandomAccessIterator>
     requires (enable)
   STU_CONSTEXPR
-  Difference operator-(CountingIterator other) noexcept(isNothrowSubtractable<T>) {
+  Difference operator-(CountingIterator other) const noexcept(isNothrowSubtractable<T>) {
     return value - other.value;
   }
 

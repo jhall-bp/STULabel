@@ -61,6 +61,7 @@ class Array<T, Fixed, count>
 {
   static_assert(count >= 0);
 public:
+  using ArrayStorage<T, count>::end;
   Array() = default;
 };
 

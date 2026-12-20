@@ -65,4 +65,17 @@ TEST(Range)
   CHECK_EQ(Range<Int32>(1, 2) / -2LL, Range<Int64>(-1, 0));
 }
 
+TEST(Iteration)
+{
+  const auto numbers = Range{1, 4}.iter();
+  auto i = numbers.begin();
+  static_assert(isInputIterator<decltype(i)>);
+  const auto end = numbers.end();
+  CHECK_EQ(end - i, 3);
+  CHECK_EQ(*i++, 1);
+  CHECK_EQ(*i--, 2);
+  CHECK_EQ(i, numbers.begin());
+  CHECK_EQ(*(end - 1), 3);
+}
+
 TEST_CASE_END
