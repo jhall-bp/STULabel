@@ -60,13 +60,13 @@ void TextFrameLayouter::layoutAndScale(Size<Float64> frameSize,
     SavedLayout lowerBoundLayout;
   } state;
 
-  state.scaleInfo = ScaleInfo{.originalDisplayScale = displayScale.storage().displayScaleOrZero(),
-                              .displayScale = displayScale,
-                              .scale = 1,
-                              .inverseScale = 1,
+  state.scaleInfo = ScaleInfo{.inverseScale = 1,
                               .firstParagraphFirstLineOffset = 0,
                               .firstParagraphFirstLineOffsetType = STUOffsetOfFirstBaselineFromDefault,
-                              .baselineAdjustment = options.textScalingBaselineAdjustment};
+                              .baselineAdjustment = options.textScalingBaselineAdjustment,
+                              .scale = 1,
+                              .originalDisplayScale = displayScale.storage().displayScaleOrZero(),
+                              .displayScale = displayScale};
 
   if (!stringParas().isEmpty()) {
     state.scaleInfo.firstParagraphFirstLineOffset = stringParas()[0].firstLineOffset;
@@ -113,8 +113,7 @@ void TextFrameLayouter::layoutAndScale(Size<Float64> frameSize,
                                   ? ScaleFactorEstimate{minTextScaleFactor, 1}
                                   : estimateScaleFactorNeededToFit(frameSize.height,
                                                                    maxLineCount,
-                                                                   options.fixedTruncationToken,
-                                                                   state.lowerBound,
+                                                                   options,
                                                                    hasStepSize ? stepSize / 2 : accuracy);
   if (estimatedScale.value >= 1 && estimatedScale.isAccurate) {
     layout(frameSize, state.scaleInfo, maxLineCount, options);
@@ -158,7 +157,12 @@ void TextFrameLayouter::layoutAndScale(Size<Float64> frameSize,
     }
   };
 
-  const CGFloat initialScaleFactor = max(state.lowerBound, roundScale(estimatedScale.value));
+  // A clipped line has no token, and a forced break always has one. In either case the
+  // token cannot tell us that rounding the estimated scale up would lose additional text.
+  const bool roundDown = estimatedScale.requiresTruncation ||
+                         (estimatedScale.isAccurate && options.lastLineTruncationMode == STULastLineTruncationModeClip);
+  const CGFloat initialScaleFactor =
+      max(state.lowerBound, roundDown ? roundDownScale(estimatedScale.value) : roundScale(estimatedScale.value));
   if (estimatedScale.isAccurate || initialScaleFactor == state.lowerBound) {
     updateScaleInfo(initialScaleFactor);
     layout(state.inverselyScaledFrameSize, state.scaleInfo, maxLineCount, options);
@@ -402,10 +406,10 @@ namespace stu_label {
 
 auto TextFrameLayouter::estimateScaleFactorNeededToFit(Float64 frameHeight,
                                                        Int32 maxLineCount,
-                                                       NSAttributedString *__unsafe_unretained truncationToken,
-                                                       Float64 minScale,
+                                                       const TextFrameOptions &options,
                                                        Float64 accuracy) const -> ScaleFactorEstimate
 {
+  Float64 minScale = options.minimumTextScaleFactor;
   ArrayRef<const TextFrameLine> lines = lines_;
   if (lines.isEmpty())
     return {1, true};
@@ -429,7 +433,6 @@ auto TextFrameLayouter::estimateScaleFactorNeededToFit(Float64 frameHeight,
       }
       if (maxWidth <= 0)
         return {minScale, true};
-      ;
       do {
         const Float64 width = (lineIndex < para.initialLinesEndIndex ? initialExtraIndent : nonInitialExtraIndent) +
                               lines[lineIndex].width;
@@ -490,8 +493,8 @@ auto TextFrameLayouter::estimateScaleFactorNeededToFit(Float64 frameHeight,
         lines = lines[{0, linesEndIndex}];
         const TextFrameLine &lastLine = lines[$ - 1];
         height = lastLine.originY + heightBelowBaselineWithoutExcessSpacing(lastLine) - firstLineOffset;
-        if (!lastLine.hasTruncationToken) {
-          lastLineExtraWidth = estimateTailTruncationTokenWidth(lastLine, truncationToken);
+        if (!lastLine.hasTruncationToken && options.lastLineTruncationMode != STULastLineTruncationModeClip) {
+          lastLineExtraWidth = estimateTailTruncationTokenWidth(lastLine, options.fixedTruncationToken);
         }
       }
       for (Int i0 = 0, i = 0; i < lines.count(); i0 = i) {
@@ -499,10 +502,11 @@ auto TextFrameLayouter::estimateScaleFactorNeededToFit(Float64 frameHeight,
           if (lines[i++].isFollowedByTerminatorInOriginalString)
             break;
         } while (i < lines.count());
-        if (i == i0 + 1)
+        const Float64 tokenWidth = i == lines.count() ? lastLineExtraWidth : 0;
+        const bool singleLine = i == i0 + 1;
+        if (singleLine && tokenWidth == 0)
           continue;
         const ArrayRef<const TextFrameLine> paraLines = lines[{i0, i}];
-        // The paragraph was broken into multiple lines.
         const TextFrameLine &firstLine = paraLines[0];
         const TextFrameLine &lastLine = paraLines[$ - 1];
         const bool isInitialLine = i0 < paras_[firstLine.paragraphIndex].initialLinesEndIndex;
@@ -530,14 +534,16 @@ auto TextFrameLayouter::estimateScaleFactorNeededToFit(Float64 frameHeight,
         if (maxWidth <= extraIndent || isCancelled())
           return {minScale, true};
         const Range<Int32> range{firstLine.rangeInOriginalString.start, lastLine.rangeInOriginalString.end};
-        const Float64 width =
-            extraIndent + (i == lines.count() ? lastLineExtraWidth : 0) + computeWidth(typesetter_, range, headIndent);
+        const Float64 width = extraIndent + tokenWidth +
+                              (singleLine ? firstLine.width : computeWidth(typesetter_, range, headIndent));
         if (width > 0) {
           scale = min(scale, maxWidth / width);
           if (scale <= minScale) {
             return {minScale, true};
           }
         }
+        if (singleLine)
+          continue;
         const Float32 lastLineHeightBelowBaseline =
             !lastLine.isLastLine ? lastLine._heightBelowBaseline : heightBelowBaselineWithoutExcessSpacing(lastLine);
         Float32 maxHeightAboveBaseline = 0;
@@ -562,7 +568,10 @@ auto TextFrameLayouter::estimateScaleFactorNeededToFit(Float64 frameHeight,
     }
   }
 
-  minScale = max(minScale, frameHeight / height);
+  // The height ratio bounds a fit only if the current line count is already allowed.
+  if (lineCount <= maxLineCount) {
+    minScale = max(minScale, frameHeight / height);
+  }
 
   TempVector<ScalingPara> paras{freeCapacityInCurrentThreadLocalAllocatorBuffer, paras_.allocator()};
 

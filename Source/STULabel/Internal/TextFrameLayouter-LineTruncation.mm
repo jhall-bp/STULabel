@@ -197,18 +197,18 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
     CFRelease(untruncatedLine);
     untruncatedLine = nullptr;
   }
-  if (isSingleLineTruncation) {
-    if (untruncatedWidth <= lineMaxWidth_) {
-      line.init_step2(
-          TextFrameLine::InitStep2Params{.rangeInOriginalStringEnd = end,
-                                         .rangeInTruncatedStringCount = untruncatedRange.count(),
-                                         .trailingWhitespaceInTruncatedStringLength = terminatorEndIndex - end,
-                                         .ctLine = untruncatedLine,
-                                         .width = untruncatedWidth});
-      return;
-    }
-  } else { // !isSingleParaTruncation
+  const auto keepOriginalLine = [&] {
+    line.init_step2(
+        TextFrameLine::InitStep2Params{.rangeInOriginalStringEnd = end,
+                                       .rangeInTruncatedStringCount = untruncatedRange.count(),
+                                       .trailingWhitespaceInTruncatedStringLength = terminatorEndIndex - end,
+                                       .ctLine = untruncatedLine,
+                                       .width = untruncatedWidth});
+  };
+  if (!isSingleLineTruncation) {
     truncationMode = kCTLineTruncationEnd;
+  } else if (untruncatedWidth <= lineMaxWidth_) {
+    return keepOriginalLine();
   }
 
   const auto untruncatedRuns = glyphRuns(untruncatedLine);
@@ -261,7 +261,6 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
   Float64 rightPartXOffset;
   RunGlyphIndex leftPartEnd;
   RunGlyphIndex rightPartStart;
-  bool keepToken;
   bool keepUntruncated;
 
   // Inheriting a different font can change the excision and hence the next font.
@@ -310,26 +309,20 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
     if (pass > 1 && tokenWidth == previousTokenWidth)
       break;
     if (tokenWidth >= lineMaxWidth_) {
+      if (isSingleLineTruncation && tokenWidth >= untruncatedWidth) {
+        CFRelease(tokenLine);
+        return keepOriginalLine();
+      }
+      // Prefer an oversized token to no indication of truncation.
       rightPartXOffset = 0;
       leftPartEnd = rightPartStart = RunGlyphIndex{-1, -1};
-      // We rather exceed the max width than have no indication of truncation.
-      if (tokenWidth < untruncatedWidth || !isSingleLineTruncation) {
-        excisedRange = Range{start, stringEndIndex};
-        keepUntruncated = false;
-        keepToken = true;
-        lineWidth = tokenWidth;
-        leftPartWidth = 0;
-        tokenBaseWritingDirection = para.baseWritingDirection;
-      } else {
-        excisedRange = Range{stringEndIndex, stringEndIndex};
-        keepUntruncated = true;
-        keepToken = false;
-        lineWidth = untruncatedWidth;
-        leftPartWidth = untruncatedWidth;
-      }
+      excisedRange = Range{start, stringEndIndex};
+      keepUntruncated = false;
+      lineWidth = tokenWidth;
+      leftPartWidth = 0;
+      tokenBaseWritingDirection = para.baseWritingDirection;
     } else {
       keepUntruncated = true;
-      keepToken = true;
       const Float64 availableWidth = lineMaxWidth_ - tokenWidth;
       if (availableWidth >= untruncatedWidth) {
         // We can get here if the stringRange contains multiple line terminators and the first line
@@ -404,23 +397,12 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
     untruncatedLine = nullptr;
   }
 
-  Int tokenStylesOffset;
-  TextFlags tokenTextFlags;
-  if (keepToken) {
-    tokenStylesOffset = tokenStyleBuffer.data().count();
-    tokenTextFlags = tokenStyleBuffer.encode(token);
-    STU_DEBUG_ASSERT(!tokenStyleBuffer.needToFixAttachmentAttributes());
-    para.truncationTokenLength = tokenLength;
-    para.truncationToken = token;
-    incrementRefCount(token);
-  } else {
-    CFRelease(tokenLine);
-    tokenLine = nullptr;
-    tokenWidth = 0;
-    tokenLength = 0;
-    tokenStylesOffset = line._textStylesOffset;
-    tokenTextFlags = TextFlags{};
-  }
+  const Int tokenStylesOffset = tokenStyleBuffer.data().count();
+  const TextFlags tokenTextFlags = tokenStyleBuffer.encode(token);
+  STU_DEBUG_ASSERT(!tokenStyleBuffer.needToFixAttachmentAttributes());
+  para.truncationTokenLength = tokenLength;
+  para.truncationToken = token;
+  incrementRefCount(token);
 
   para.excisedRangeInOriginalString.start = narrow_cast<Int32>(excisedRange.start);
   para.excisedRangeInOriginalString.end = min(narrow_cast<Int32>(excisedRange.end), para.rangeInOriginalString.end);

@@ -344,7 +344,8 @@ static void initializeParagraphMinFontMetrics(const ArrayRef<ShapedString::Parag
   const TextStyle *nextStyle = &style->next();
   Int32 nextIndex = nextStyle->stringIndex();
   for (ShapedString::Paragraph &para : paragraphs) {
-    while (nextIndex < para.stringRange.start) {
+    // A style ending at this paragraph's start belongs to the preceding paragraph.
+    while (nextIndex <= para.stringRange.start) {
       style = nextStyle;
       nextStyle = &style->next();
       nextIndex = nextStyle->stringIndex();
@@ -443,22 +444,18 @@ ShapedString *__nullable ShapedString::create(NSAttributedString *__unsafe_unret
 
 static CTTypesetter *createTypesetter(CFAttributedStringRef string, Int32 stringLength) CF_RETURNS_RETAINED
 {
+  // Keep Core Text's default effort limit for ordinary labels. The 4096-unit cutoff
+  // preserves STULabel's historical long-text behavior. It is not an API limit.
+  if (stringLength <= 4096) {
+    return CTTypesetterCreateWithAttributedString(string);
+  }
   STU_STATIC_CONST_ONCE(CFDictionaryRef, options, ([] {
-                          // Without this option CTTypesetter stops working properly for texts with a UTF-16 length
-                          // longer than 4096. If not setting this option is important to protect against denial-of-
-                          // service attacks, then we may have to split up the ShapedString into multiple typesetters.
-                          // However, currently there is no documentation on what this option does exactly, and just
-                          // limiting the paragraph length (as opposed to, say, the grapheme cluster length or bidi
-                          // context stack depth) seems incredibly blunt.
                           const void *keys[1] = {kCTTypesetterOptionAllowUnboundedLayout};
                           const void *values[1] = {kCFBooleanTrue};
                           return CFDictionaryCreate(
                               nil, keys, values, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
                         }()));
-  if (stringLength > 4096) {
-    return CTTypesetterCreateWithAttributedStringAndOptions(string, options);
-  }
-  return CTTypesetterCreateWithAttributedString(string);
+  return CTTypesetterCreateWithAttributedStringAndOptions(string, options);
 }
 
 ShapedString::ShapedString(NSAttributedString *const attributedString,

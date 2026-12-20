@@ -85,7 +85,7 @@ public:
 
     STU_INLINE
     const MinLineHeightInfo& effectiveMinLineHeightInfo(STUTextLayoutMode mode) const {
-      STU_DEBUG_ASSERT(static_cast<Int>(mode) <= arrayLength(effectiveMinLineHeightInfo_));
+      STU_DEBUG_ASSERT(static_cast<Int>(mode) < arrayLength(effectiveMinLineHeightInfo_));
       return effectiveMinLineHeightInfo_[static_cast<Int>(mode)];
     }
 

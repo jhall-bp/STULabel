@@ -61,6 +61,47 @@ struct TruncationTests {
   }
 
   @Test
+  func shadowDrawingVisitsTheTruncationTokenOnlyOnItsOwnLine() throws {
+    let shadow = NSShadow()
+    shadow.shadowColor = UIColor.black
+    shadow.shadowOffset = CGSize(width: 1, height: 1)
+    let text = NSAttributedString(
+      string: "MMMMMMMM", attributes: [.font: UIFont.systemFont(ofSize: 33), .shadow: shadow])
+    let token = NSAttributedString(
+      string: "… read more", attributes: [.font: UIFont.systemFont(ofSize: 7)])
+    let frame = textFrame(text, width: 68, maxLineCount: 2, truncationToken: token)
+    try #require(frame.lines.count == 2)
+    try #require(frame.truncatedAttributedString.string.hasSuffix(token.string))
+    #expect(image(frame).size.width > 0)
+  }
+
+  @Test
+  func clippingUsesTheLastVisibleParagraphForTheStringLength() {
+    let frame = textFrame("First\r\nSecond\nThird", maxLineCount: 1, lastLineTruncationMode: .clip)
+    #expect(frame.truncatedAttributedString.string == "First\r\n")
+    #expect(frame.truncatedStringUTF16Length == 7)
+    #expect(frame.indices.rangeInTruncatedString == NSRange(0..<7))
+    #expect(frame.rangeInOriginalString(for: frame.indices) == NSRange(0..<7))
+  }
+
+  @Test
+  func truncationAdjusterCanMeasureAnotherFrame() {
+    let text = NSAttributedString(string: "Hello from a long paragraph of text.", attributes: [.font: font])
+    let shaped = STUShapedString(text, defaultBaseWritingDirection: .leftToRight)
+    let size = CGSize(width: 120, height: 40)
+    let options = STUTextFrameOptions { builder in
+      builder.maximumNumberOfLines = 1
+      builder.truncationRangeAdjuster = { _, _, excised in
+        let prefix = STUTextFrame(shaped, stringRange: NSRange(0..<5), size: size, displayScale: 2)
+        let end = prefix.lines[0].rangeInOriginalString.upperBound
+        return NSRange(min(end, excised.location)..<excised.upperBound)
+      }
+    }
+    let frame = STUTextFrame(shaped, size: size, displayScale: displayScale, options: options)
+    #expect(frame.truncatedAttributedString.string == "Hello…")
+  }
+
+  @Test
   func startTruncationCrossesMultipleOpposingRuns() throws {
     let frame = textFrame(
       "أَوْ\u{2067}x\u{2069}ကြွေகொ\u{FE0F}ကြွေ 🏳️‍🌈",
