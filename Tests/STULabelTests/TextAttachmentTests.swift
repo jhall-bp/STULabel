@@ -28,7 +28,6 @@ struct TextAttachmentTests {
       : tf.flags.contains(.usesExtendedColor)
         ? .extendedRGB
         : .rgb
-    print(bounds, tf.imageBounds(frameOrigin: .zero, displayScale: 2))
 
     return createImage(
       bounds.size, scale: displayScale, backgroundColor: .white, format,
@@ -91,6 +90,12 @@ struct TextAttachmentTests {
     #expect(attachment2.imageBounds == CGRect(x: 5, y: 6, width: 7, height: 8))
     #expect(attachment2.colorInfo == [.isGrayscale, .usesExtendedColors])
     #expect(attachment2.stringRepresentation == "test")
+
+    let frame = STUTextFrame(
+      STUShapedString(NSAttributedString(stu_attachment: attachment2)),
+      size: CGSize(width: 100, height: 100), displayScale: displayScale)
+    #expect(frame.flags.contains(.usesExtendedColor))
+    #expect(!frame.flags.contains(.mayNotBeGrayscale))
 
     #expect(!attachment2.isAccessibilityElement)
 
@@ -449,7 +454,7 @@ struct TextAttachmentTests {
       width: 1, ascent: 1, descent: 1, leading: 1,
       imageBounds: CGRect(), colorInfo: [],
       stringRepresentation: nil)
-    let delegate = attachment.newCTRunDelegate
+    let delegate = attachment.newCTRunDelegate()
 
     let string = NSAttributedString([
       ("a", [ctRunDelegateKey: delegate]),

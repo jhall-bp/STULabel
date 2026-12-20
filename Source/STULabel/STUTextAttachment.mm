@@ -48,6 +48,7 @@ static void clampTextAttachmentParameters(STUTextAttachment *__unsafe_unretained
 static void initCommon(STUTextAttachment *__unsafe_unretained self)
 {
   clampTextAttachmentParameters(self);
+  self->_stringRepresentation = [self->_stringRepresentation copy];
   self->_metrics = FontMetrics{self->_ascent, self->_descent, self->_leading};
   const SEL selector = @selector(drawInContext:imageBounds:);
   self->_drawMethod = (DrawMethod)[self methodForSelector:selector];
@@ -464,7 +465,7 @@ static void addRunDelegatesIfNecessary(NSAttributedString *__unsafe_unretained a
                                        ArrayRef<const AttachmentRange> ranges)
 {
   NSMutableAttributedString *__strong &newAttributedString = inOutNewAttributedString.get();
-  const auto initializeNewAttributedStringIfNeccessary = [&]() {
+  const auto initializeNewAttributedStringIfNecessary = [&]() {
     if (!newAttributedString) {
       newAttributedString = [attributedString mutableCopy];
     }
@@ -477,13 +478,13 @@ static void addRunDelegatesIfNecessary(NSAttributedString *__unsafe_unretained a
                longestEffectiveRange:&effectiveRange
                              inRange:range] ||
         effectiveRange.length < range.length) {
-      initializeNewAttributedStringIfNeccessary();
+      initializeNewAttributedStringIfNecessary();
       [newAttributedString addAttribute:(__bridge NSAttributedStringKey)kCTRunDelegateAttributeName
                                   value:[range.attachment newCTRunDelegate]
                                   range:range];
     }
     if ([attributedString attribute:fixForRDAR36622225AttributeName atIndex:range.location effectiveRange:nil]) {
-      initializeNewAttributedStringIfNeccessary();
+      initializeNewAttributedStringIfNecessary();
       [newAttributedString removeAttribute:fixForRDAR36622225AttributeName range:NSRange{range.location, 1}];
     }
     for (UInt i = 1; i < range.length; ++i) {
@@ -494,7 +495,7 @@ static void addRunDelegatesIfNecessary(NSAttributedString *__unsafe_unretained a
       NSInteger n;
       if (!value || effectiveRange.length > 1 ||
           ((void)CFNumberGetValue((__bridge CFNumberRef)value, kCFNumberNSIntegerType, &n), n != sign_cast(i))) {
-        initializeNewAttributedStringIfNeccessary();
+        initializeNewAttributedStringIfNecessary();
         [newAttributedString addAttribute:fixForRDAR36622225AttributeName
                                     value:@(i)
                                     range:NSRange{range.location + i, 1}];
@@ -624,10 +625,10 @@ static void addRunDelegatesIfNecessary(NSAttributedString *__unsafe_unretained a
                   // actually equals 0xFFFC.
                   for (const UInt indexWithoutOffset : Range{stringRange}.iter()) {
                     const UInt index = indexWithoutOffset + indexOffset;
-                    NSString *stringRepresention = attachment.stringRepresentation;
+                    NSString *stringRepresentation = attachment.stringRepresentation;
                     UInt n;
-                    if (stringRepresention != nil) {
-                      n = stringRepresention.length;
+                    if (stringRepresentation != nil) {
+                      n = stringRepresentation.length;
                     } else {
                       if (index == 0 || index + 1 == length + indexOffset ||
                           isUnicodeWhitespace([newString characterAtIndex:index - 1]) ||
@@ -637,7 +638,7 @@ static void addRunDelegatesIfNecessary(NSAttributedString *__unsafe_unretained a
                                            effectiveRange:nil])) {
                         n = 0;
                       } else {
-                        stringRepresention = @" ";
+                        stringRepresentation = @" ";
                         n = 1;
                       }
                     }
@@ -672,7 +673,7 @@ static void addRunDelegatesIfNecessary(NSAttributedString *__unsafe_unretained a
                       }
                       [newAttributedString setAttributes:attributes range:Range{index, Count{1u}}];
                       [newAttributedString replaceCharactersInRange:Range { index, Count{1u} }
-                                                         withString:stringRepresention];
+                                                         withString:stringRepresentation];
                     }
                     indexOffset += n - 1;
                   }
