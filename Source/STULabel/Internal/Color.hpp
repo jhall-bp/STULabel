@@ -62,13 +62,33 @@ class ColorRef;
 
 class ColorBase {
 protected:
-  UInt taggedPointer_{};
-
   ColorBase() = default;
+
+#if TARGET_OS_MACCATALYST
+  // A Catalyst UIColor can be a tagged pointer, e.g. the default NSShadow color.
+  // No address bits are available to store the two flags.
+  struct Storage {
+    UIColor* __unsafe_unretained __nullable color;
+    ColorFlags flags;
+
+    explicit operator bool() const { return color != nil; }
+    bool operator==(const Storage&) const = default;
+  };
+  Storage storage_{};
 
   STU_INLINE
   ColorBase(UIColor* color, ColorFlags flags)
-  : taggedPointer_{reinterpret_cast<UInt>(color) | (static_cast<UInt>(flags) & 3)}
+  : storage_{color, flags & (ColorFlags::isNotGray | ColorFlags::isExtended)} {}
+
+public:
+  STU_INLINE ColorFlags colorFlags() const { return storage_.flags; }
+  STU_INLINE UIColor* __nullable uiColor() const { return storage_.color; }
+#else
+  UInt storage_{};
+
+  STU_INLINE
+  ColorBase(UIColor* color, ColorFlags flags)
+  : storage_{reinterpret_cast<UInt>(color) | (static_cast<UInt>(flags) & 3)}
   {
     static_assert(static_cast<Int>(ColorFlags::isNotGray) == 1);
     static_assert(static_cast<Int>(ColorFlags::isExtended) == 2);
@@ -76,13 +96,19 @@ protected:
   }
 
 public:
-  STU_INLINE_T
-  explicit operator bool() const { return taggedPointer_; }
+  STU_INLINE
+  ColorFlags colorFlags() const {
+    return static_cast<ColorFlags>(storage_ & 3);
+  }
 
   STU_INLINE
-  const ColorFlags colorFlags() const {
-    return static_cast<ColorFlags>(taggedPointer_ & 3);
+  UIColor* __nullable uiColor() const {
+    return (__bridge UIColor*)reinterpret_cast<void*>(storage_ & ~UInt(3));
   }
+#endif
+
+  STU_INLINE_T
+  explicit operator bool() const { return bool(storage_); }
 
   STU_INLINE
   const TextFlags textFlags() const {
@@ -98,13 +124,8 @@ public:
         static_cast<UInt>(flags & (ColorFlags::isNotGray | ColorFlags::isExtended)) << 8);
   }
 
-  STU_INLINE bool isNotGray() const { return taggedPointer_ & 1; }
-  STU_INLINE bool isExtended() const { return taggedPointer_ & 2; }
-
-  STU_INLINE
-  UIColor* __nullable uiColor() const {
-    return (__bridge UIColor*)reinterpret_cast<void*>(taggedPointer_ & ~UInt(3));
-  }
+  STU_INLINE bool isNotGray() const { return bool(colorFlags() & ColorFlags::isNotGray); }
+  STU_INLINE bool isExtended() const { return bool(colorFlags() & ColorFlags::isExtended); }
 
   STU_INLINE
   CGColor* __nullable cgColor() const {
@@ -114,7 +135,7 @@ public:
 
   STU_INLINE
   bool operator==(const ColorBase& other) const {
-    return taggedPointer_ == other.taggedPointer_
+    return storage_ == other.storage_
         || [uiColor() isEqual:other.uiColor()];
   }
 
@@ -124,7 +145,7 @@ public:
 
 /// A non-owning and nullable reference to a color.
 class ColorRef : public ColorBase {
-  using ColorBase::taggedPointer_;
+  using ColorBase::storage_;
 
   friend class Color;
   friend OptionalValueStorage<ColorRef>;
@@ -145,7 +166,7 @@ public:
 
 /// A nullable color.
 class Color : public ColorBase {
-  using ColorBase::taggedPointer_;
+  using ColorBase::storage_;
 
   friend OptionalValueStorage<Color>;
 public:
@@ -160,7 +181,7 @@ public:
   Color(ColorRef color)
   : ColorBase{color}
   {
-    if (taggedPointer_) {
+    if (storage_) {
       incrementRefCount(uiColor());
     }
   }
@@ -185,20 +206,20 @@ public:
   Color(const Color& other)
   : ColorBase{other}
   {
-    if (taggedPointer_) {
+    if (storage_) {
       incrementRefCount(uiColor());
     }
   }
   
   STU_INLINE
   Color& operator=(const Color& other) {
-    if (other.taggedPointer_) {
+    if (other.storage_) {
       incrementRefCount(other.uiColor());
     }
-    if (taggedPointer_) {
+    if (storage_) {
       decrementRefCount(uiColor());
     }
-    taggedPointer_ = other.taggedPointer_;
+    storage_ = other.storage_;
     return *this;
   }
 
@@ -206,23 +227,23 @@ public:
   Color(Color&& other)
   : ColorBase{other}
   {
-    other.taggedPointer_ = 0;
+    other.storage_ = {};
   }
 
   STU_INLINE
   Color& operator=(Color&& other) {
     if (this != &other) {
-      if (taggedPointer_) {
+      if (storage_) {
         decrementRefCount(uiColor());
       }
-      taggedPointer_ = std::exchange(other.taggedPointer_, 0);
+      storage_ = std::exchange(other.storage_, {});
     }
     return *this;
   }
 
   STU_INLINE
   ~Color() {
-    if (taggedPointer_) {
+    if (storage_) {
       decrementRefCount(uiColor());
     }
   }
@@ -230,7 +251,7 @@ public:
   /* implicit */ STU_INLINE
   operator ColorRef() const {
     ColorRef r;
-    r.taggedPointer_ = taggedPointer_;
+    r.storage_ = storage_;
     return r;
   }
 };

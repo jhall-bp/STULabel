@@ -51,6 +51,28 @@ static NSDictionary<NSAttributedStringKey, id> *lotsOfAttributes()
   self.continueAfterFailure = false;
 }
 
+- (void)testColorStoragePreservesIdentityAndFlags
+{
+  NSShadow *const shadow = [[NSShadow alloc] init];
+  NSArray<UIColor *> *const colors = @[
+    shadow.shadowColor,
+    [UIColor colorWithWhite:0.45 alpha:0.75],
+    [UIColor colorWithRed:1.2 green:-0.1 blue:0.6 alpha:0.8],
+    UIColor.systemBlueColor,
+  ];
+  for (UIColor *const color in colors) {
+    Color original{color};
+    const ColorRef borrowed = original;
+    XCTAssertTrue(borrowed.uiColor() == color);
+    Color copy{borrowed};
+    Color moved{std::move(copy)};
+    XCTAssertNil(copy.uiColor());
+    XCTAssertTrue(moved.uiColor() == color);
+    XCTAssertTrue(CGColorEqualToColor(moved.cgColor(), color.CGColor));
+    XCTAssertEqual(moved.textFlags(), moved.resolvedTextFlags());
+  }
+}
+
 - (void)testLargeTextStyle
 {
   ThreadLocalArenaAllocator::InitialBuffer<2048> allocBuffer;
