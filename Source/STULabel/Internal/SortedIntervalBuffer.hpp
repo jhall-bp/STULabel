@@ -23,7 +23,7 @@ public:
   /// Merges adjacent intervals, discards empty intervals.
   void add(Range<Bound> interval);
 
-  STU_INLINE operator TempArray<Range<CGFloat>>() && { return std::move(array_); }
+  STU_INLINE operator TempArray<Range<Bound>>() && { return std::move(array_); }
 };
 
 template <typename Bound>
