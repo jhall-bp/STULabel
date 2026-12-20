@@ -33,6 +33,7 @@
   stu_mutex_unlock(&mutex);
   XCTAssertTrue(stu_mutex_trylock(&mutex));
   XCTAssertTrue(!stu_mutex_trylock(&mutex));
+  stu_mutex_unlock(&mutex);
   stu_mutex_destroy(&mutex);
   mutex = STU_MUTEX_INIT;
   XCTAssertTrue(stu_mutex_trylock(&mutex));

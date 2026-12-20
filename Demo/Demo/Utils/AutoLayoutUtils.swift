@@ -452,7 +452,7 @@ public func constrain(
   -> NSLayoutConstraint
 {
   return constrain(
-    attribute2.anchor(item1), relation, attribute2.anchor(item2),
+    attribute1.anchor(item1), relation, attribute2.anchor(item2),
     plus: offset, priority: priority)
 }
 

@@ -16,7 +16,7 @@ extension NSLayoutYAxisAnchor {
   ///
   /// - Note: The constant value of the returned layout constraint is calculated from the specified
   ///         parameters and the content of the involved labels. It will be automatically updated
-  ///         when the label content changes. Don't set the layout constaint's constant value
+  ///         when the label content changes. Don't set the layout constraint's constant value
   ///         directly. If you want to change the offset, set the value of the
   ///         `stu_labelSpacingConstraintOffset` property.
   @inlinable
@@ -47,7 +47,7 @@ extension NSLayoutYAxisAnchor {
   ///
   /// - Note: The constant value of the returned layout constraint is calculated from the specified
   ///         parameters and the content of the involved labels. It will be automatically updated
-  ///         when the label content changes. Don't set the layout constaint's constant value
+  ///         when the label content changes. Don't set the layout constraint's constant value
   ///         directly. If you want to change the offset, set the value of the
   ///         `stu_labelSpacingConstraintOffset` property.
   @inlinable
@@ -77,7 +77,7 @@ extension NSLayoutYAxisAnchor {
   ///
   /// - Note: The constant value of the returned layout constraint is calculated from the specified
   ///         parameters and the content of the involved labels. It will be automatically updated
-  ///         when the label content changes. Don't set the layout constaint's constant value
+  ///         when the label content changes. Don't set the layout constraint's constant value
   ///         directly. If you want to change the offset, set the value of the
   ///         `stu_labelSpacingConstraintOffset` property.
   @inlinable

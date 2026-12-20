@@ -8,7 +8,7 @@ import Testing
 @MainActor
 @Suite(.snapshots(record: .missing))
 struct LabelAlignmentTests {
-  @Test
+  @Test(.requiresWindow)
   func `Alignment`() {
     assertAlignment(useContentSublayer: false)
     assertAlignment(useContentSublayer: true)
@@ -36,7 +36,7 @@ struct LabelAlignmentTests {
     size.height = ceil(size.height * 1.5)
     label.frame = CGRect(origin: .zero, size: size)
 
-    label.drawingBlock = { p in
+    label.drawingBlock = { [unowned label] p in
       p.draw()
       let ctx = p.context
       let tf = p.textFrame
