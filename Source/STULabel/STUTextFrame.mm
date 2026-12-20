@@ -35,7 +35,8 @@ NSRange STUTextFrameRangeGetRangeInTruncatedString(STUTextFrameRange range)
   return {.location = start, .length = end - start};
 }
 
-STU_EXPORT
+// LLDB reads this symbol to locate the variable-length arrays in frames and shaped strings.
+STU_EXPORT __attribute__((used))
 const bool __STULabelWasBuiltWithAddressSanitizer = STU_USE_ADDRESS_SANITIZER;
 
 @implementation STUTextFrame
