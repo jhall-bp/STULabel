@@ -108,8 +108,11 @@ CGContextRef stu_createCGBitmapContext(size_t widthInPixels,
   const CGFloat fHeightInPixels = (CGFloat)heightInPixels;
 
   if (backgroundColor) {
+    // Caller-supplied storage may already contain pixels. Initialize it even for translucent fills.
     CGContextSetFillColorWithColor(context, backgroundColor);
+    CGContextSetBlendMode(context, kCGBlendModeCopy);
     CGContextFillRect(context, (CGRect){{0, 0}, {(CGFloat)widthInPixels, fHeightInPixels}});
+    CGContextSetBlendMode(context, kCGBlendModeNormal);
   }
   if (scale != -1) {
     const CGFloat absScale = fabs(scale);
