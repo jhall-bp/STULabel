@@ -1,10 +1,13 @@
 # General
 
-- When fixing issues, always look at the bigger picture for ways to make meaningful improvements - you must avoid safe, additive changes.
-- Before adding complexity for a speculative or vanishingly unlikely race or security edge case, explain the concrete failure mode, likelihood, and complexity cost to the user and get their buy-in. Do not silently expand scope for theoretical robustness.
-- Always keep performance in the forefront of your mind
+- When fixing issues, always look at the bigger picture for ways to make meaningful improvements.
+- Leave speculative robustness changes out of scope unless approved.
+  Complete the requested work and report any concrete concern separately.
+- Preserve performance-sensitive implementation choices unless measurements justify changing them.
+- Verify performance claims with matched Release benchmarks.
 - Use the Xcode MCP exclusively for all Xcode-related operations, including building, testing, running, debugging, and managing projects. Never invoke Xcode or its tooling via the command line (e.g., `xcodebuild`, `xcrun`, `swift build`, or `simctl`). If the Xcode MCP cannot perform an operation, report the limitation rather than falling back to CLI tools.
 
 # Tests
 
-- Write all new tests in Swift using the new Testing framework where possible
+- Prefer Swift Testing for new tests.
+- Run affected tests through Xcode MCP. Report failures, skips and missing results.
