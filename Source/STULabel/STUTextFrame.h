@@ -117,6 +117,8 @@ typedef struct STUTextFrameLayoutInfo
 } NS_SWIFT_NAME(STUTextFrame.LayoutInfo) STUTextFrameLayoutInfo;
 
 /// A completed text layout. Store any additional state alongside the frame.
+/// Use the frame for one operation at a time. Drawing, measuring and hit testing the same frame
+/// can access the same Core Text lines and runs. Use independent frames for concurrent work.
 STU_EXPORT
 __attribute__((objc_subclassing_restricted))
 @interface STUTextFrame : NSObject

@@ -8,9 +8,9 @@ STU_ASSUME_NONNULL_AND_STRONG_BEGIN
 
 typedef NS_ENUM(uint32_t, STUTextFrameDrawingMode) {
   STUTextFrameDefaultDrawingMode NS_SWIFT_NAME(default) = 0,
-      STUTextFrameDrawOnlyBackground NS_SWIFT_NAME(onlyBackground) = 1,
-                                                   STUTextFrameDrawOnlyForeground NS_SWIFT_NAME(onlyForeground) = 2,
-      } NS_SWIFT_NAME(STUTextFrame.DrawingMode);
+  STUTextFrameDrawOnlyBackground NS_SWIFT_NAME(onlyBackground) = 1,
+  STUTextFrameDrawOnlyForeground NS_SWIFT_NAME(onlyForeground) = 2,
+} NS_SWIFT_NAME(STUTextFrame.DrawingMode);
 
 NS_SWIFT_NAME(STUTextFrame.DrawingOptions) STU_EXPORT @interface STUTextFrameDrawingOptions : NSObject<NSCopying>
 

@@ -213,7 +213,7 @@ typedef struct NS_REFINED_FOR_SWIFT STUTextFrameLine
   _Atomic(float) _glyphsBoundingRectLLOMaxY;
 } STUTextFrameLine;
 
-// These functions are all thread-safe.
+// Coordinate line measurement and hit testing with other uses of the owning frame's Core Text lines.
 
 /// Returns the text frame range corresponding to the text of this line, including the text of any
 /// truncation token, excluding any trailing whitespace.

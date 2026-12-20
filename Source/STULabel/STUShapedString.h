@@ -24,6 +24,8 @@ STU_INLINE NS_SWIFT_NAME(STUWritingDirection.init(_:)) STUWritingDirection
 /// which equals `UIApplication.sharedApplication.userInterfaceLayoutDirection`.
 STUWritingDirection stu_defaultBaseWritingDirection(void);
 
+/// Reuse this string for successive layouts. For simultaneous layouts, create a separate
+/// shaped string per worker so that each worker has its own Core Text typesetter.
 STU_EXPORT
 @interface STUShapedString : NSObject
 
