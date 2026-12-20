@@ -37,7 +37,7 @@ struct AutoLayoutTests {
     return UIFont(name: "HelveticaNeue", size: size)!
   }
 
-  @Test
+  @Test(.requiresWindow)
   func `Content layout guide`() {
     let label = newLabel()
     label.font = font(size: 20)
@@ -56,7 +56,7 @@ struct AutoLayoutTests {
     assertSnapshot(of: label, as: .image(perceptualPrecision: 0.99))
   }
 
-  @Test
+  @Test(.requiresWindow)
   func `Baseline anchors`() {
     let container = newContainer()
     let labelA = newLabel("A")
@@ -106,7 +106,7 @@ struct AutoLayoutTests {
     }
   }
 
-  @Test
+  @Test(.requiresWindow)
   func `Spacing constraints`() {
     let container = newContainer()
     let labelA = newLabel("A")
@@ -275,7 +275,7 @@ struct AutoLayoutTests {
     }
   }
 
-  @Test
+  @Test(.requiresWindow)
   func `Spacing above and below with a non-label anchor`() {
     let container = newContainer()
     let label = newLabel()

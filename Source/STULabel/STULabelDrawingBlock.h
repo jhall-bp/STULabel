@@ -11,7 +11,7 @@ STU_EXPORT
 // var textFrame: STUTextFrameWithOrigin
 
 @property (readonly) STUTextFrameRange range NS_REFINED_FOR_SWIFT;
-// var indices: Range<STUTextFrame.Index>
+// var range: Range<STUTextFrame.Index>
 
 @property (readonly) CGPoint textFrameOrigin NS_REFINED_FOR_SWIFT;
 
@@ -31,7 +31,8 @@ STU_EXPORT
 
 @end
 
-/// Must be thread-safe.
+/// Must be thread-safe. Use the supplied context, cancellation flag and draw method only
+/// during the callback. Retaining the parameters does not extend those resources' lifetimes.
 typedef void (^STULabelDrawingBlock)(STULabelDrawingBlockParameters *params);
 
 typedef NS_ENUM(uint8_t, STULabelDrawingBounds) {

@@ -25,6 +25,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, setter=stu_setAlwaysUsesContentSublayer:) bool stu_alwaysUsesContentSublayer;
 
 @property (readonly, nullable) CALayer* stu_contentSublayer;
+@property (nonatomic, readonly) bool stu_hasDisplayedContent;
 
 /// Reuse the layer's link cache when it still matches the visible layout.
 - (STUTextLinkArray *)stu_linksForTextFrame:(STUTextFrame *)frame
@@ -32,8 +33,8 @@ NS_ASSUME_NONNULL_BEGIN
                               displayScale:(CGFloat)displayScale;
 /// Recreate a released frame only while its displayed layout is still current.
 - (nullable STUTextFrame *)stu_textFrameForDisplayedLinks:(STUTextLinkArray *)links;
-/// Respect the layer's frame release policy when building the accessibility tree.
-- (STUTextFrame *)stu_textFrameForAccessibility;
+/// Respect the layer's frame release policy when querying accessibility or selection.
+- (STUTextFrame *)stu_temporaryTextFrame;
 
 @end
 

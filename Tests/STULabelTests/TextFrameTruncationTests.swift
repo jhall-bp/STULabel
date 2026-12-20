@@ -61,6 +61,65 @@ struct TruncationTests {
   }
 
   @Test
+  func fontlessTextUsesTheCoreTextRunFontForLayoutAndTruncation() throws {
+    let text = NSAttributedString(string: "No explicit attributes on this line.")
+    let line = CTLineCreateWithAttributedString(text)
+    let run = try #require((CTLineGetGlyphRuns(line) as? [CTRun])?.first)
+    let defaultFont = try #require(
+      (CTRunGetAttributes(run) as NSDictionary)[NSAttributedString.Key.font] as? UIFont)
+    let explicit = NSAttributedString(string: text.string, attributes: [.font: defaultFont])
+    let token = NSAttributedString(string: "[…]")
+    let implicitFrame = textFrame(text, width: 117, maxLineCount: 1, truncationToken: token)
+    let explicitFrame = textFrame(explicit, width: 117, maxLineCount: 1, truncationToken: token)
+    let result = implicitFrame.truncatedAttributedString
+    try #require(result.string.hasSuffix(token.string))
+    #expect(result.string == explicitFrame.truncatedAttributedString.string)
+    #expect(implicitFrame.layoutBounds == explicitFrame.layoutBounds)
+    #expect(result.attribute(.font, at: result.length - 1, effectiveRange: nil) as? UIFont == defaultFont)
+  }
+
+  @Test
+  func shadowDrawingVisitsTheTruncationTokenOnlyOnItsOwnLine() throws {
+    let shadow = NSShadow()
+    shadow.shadowColor = UIColor.black
+    shadow.shadowOffset = CGSize(width: 1, height: 1)
+    let text = NSAttributedString(
+      string: "MMMMMMMM", attributes: [.font: UIFont.systemFont(ofSize: 33), .shadow: shadow])
+    let token = NSAttributedString(
+      string: "… read more", attributes: [.font: UIFont.systemFont(ofSize: 7)])
+    let frame = textFrame(text, width: 68, maxLineCount: 2, truncationToken: token)
+    try #require(frame.lines.count == 2)
+    try #require(frame.truncatedAttributedString.string.hasSuffix(token.string))
+    #expect(image(frame).size.width > 0)
+  }
+
+  @Test
+  func clippingUsesTheLastVisibleParagraphForTheStringLength() {
+    let frame = textFrame("First\r\nSecond\nThird", maxLineCount: 1, lastLineTruncationMode: .clip)
+    #expect(frame.truncatedAttributedString.string == "First\r\n")
+    #expect(frame.truncatedStringUTF16Length == 7)
+    #expect(frame.indices.rangeInTruncatedString == NSRange(0..<7))
+    #expect(frame.rangeInOriginalString(for: frame.indices) == NSRange(0..<7))
+  }
+
+  @Test
+  func truncationAdjusterCanMeasureAnotherFrame() {
+    let text = NSAttributedString(string: "Hello from a long paragraph of text.", attributes: [.font: font])
+    let shaped = STUShapedString(text, defaultBaseWritingDirection: .leftToRight)
+    let size = CGSize(width: 120, height: 40)
+    let options = STUTextFrameOptions { builder in
+      builder.maximumNumberOfLines = 1
+      builder.truncationRangeAdjuster = { _, _, excised in
+        let prefix = STUTextFrame(shaped, stringRange: NSRange(0..<5), size: size, displayScale: 2)
+        let end = prefix.lines[0].rangeInOriginalString.upperBound
+        return NSRange(min(end, excised.location)..<excised.upperBound)
+      }
+    }
+    let frame = STUTextFrame(shaped, size: size, displayScale: displayScale, options: options)
+    #expect(frame.truncatedAttributedString.string == "Hello…")
+  }
+
+  @Test
   func startTruncationCrossesMultipleOpposingRuns() throws {
     let frame = textFrame(
       "أَوْ\u{2067}x\u{2069}ကြွေகொ\u{FE0F}ကြွေ 🏳️‍🌈",
@@ -253,49 +312,49 @@ struct TruncationTests {
       let f = textFrame(
         "X测测X", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle)
-      assertSnapshot(of: image(f), as: .image, named: "PingFang")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "PingFang")
     }
     do {
       let f = textFrame(
         "X测测X", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle,
         truncationToken: NSAttributedString(string: "…", attributes: [.font: font]))
-      assertSnapshot(of: image(f), as: .image, named: "Hoefler")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "Hoefler")
     }
 
     do {
       let f = textFrame(
         "X测X测X", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle)
-      assertSnapshot(of: image(f), as: .image, named: "PingFang")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "PingFang")
     }
 
     do {
       let f = textFrame(
         "X测X测XX", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle)
-      assertSnapshot(of: image(f), as: .image, named: "PingFang")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "PingFang")
     }
 
     do {
       let f = textFrame(
         "XX测X测X", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle)
-      assertSnapshot(of: image(f), as: .image, named: "Hoefler")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "Hoefler")
     }
 
     do {
       let f = textFrame(
         "XX测X测X测X", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle)
-      assertSnapshot(of: image(f), as: .image, named: "Hoefler")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "Hoefler")
     }
 
     do {
       let f = textFrame(
         "XX测测X测X测X", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle)
-      assertSnapshot(of: image(f), as: .image, named: "PingFang")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "PingFang")
     }
   }
 

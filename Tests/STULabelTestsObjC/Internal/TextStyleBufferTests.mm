@@ -10,38 +10,35 @@ using namespace stu_label;
 
 static NSDictionary<NSAttributedStringKey, id> *lotsOfAttributes()
 {
-  return @{NSFontAttributeName: [UIFont fontWithName:@"HelveticaNeue" size:16],
-           NSLinkAttributeName: [NSURL URLWithString:@"https://www.apple.com"],
-           STUBackgroundAttributeName:
-             [[STUBackgroundAttribute alloc]
-                initWithBlock:^(STUBackgroundAttributeBuilder *builder) {
-                                  builder.cornerRadius = 2;
-  builder.color = UIColor.redColor;
-  builder.borderWidth = 3;
-  builder.borderColor = UIColor.purpleColor;
-}],
-           NSShadowAttributeName: []{
-  const auto s = [[NSShadow alloc] init];
-  s.shadowColor = UIColor.brownColor;
-  s.shadowOffset = CGSize{4, 5};
-  s.shadowBlurRadius = 6;
-  return s;
-                                   }(),
-           NSUnderlineStyleAttributeName: @(NSUnderlineStyleDouble | NSUnderlinePatternDot),
-           NSUnderlineColorAttributeName: UIColor.cyanColor,
-           NSStrikethroughStyleAttributeName: @(NSUnderlineStyleThick | NSUnderlinePatternDashDot),
-           NSStrikethroughColorAttributeName: UIColor.orangeColor,
-           NSStrokeWidthAttributeName: @(-25),
-           NSStrokeColorAttributeName: UIColor.magentaColor,
-           STUAttachmentAttributeName: [[STUTextAttachment alloc]
-                                          initWithWidth:10 ascent:11 descent:12 leading:3
-                                          imageBounds:CGRect{
-  {1, 2}, {3, 4}}
-                                          colorInfo:STUTextAttachmentUsesExtendedColors
-                                          stringRepresentation:nil],
-           NSBaselineOffsetAttributeName: @(-7)
-}
-;
+  NSShadow *const shadow = [[NSShadow alloc] init];
+  shadow.shadowColor = UIColor.brownColor;
+  shadow.shadowOffset = CGSize{4, 5};
+  shadow.shadowBlurRadius = 6;
+  return @{
+    NSFontAttributeName : [UIFont fontWithName:@"HelveticaNeue" size:16],
+    NSLinkAttributeName : [NSURL URLWithString:@"https://www.apple.com"],
+    STUBackgroundAttributeName : [[STUBackgroundAttribute alloc] initWithBlock:^(STUBackgroundAttributeBuilder *builder) {
+      builder.cornerRadius = 2;
+      builder.color = UIColor.redColor;
+      builder.borderWidth = 3;
+      builder.borderColor = UIColor.purpleColor;
+    }],
+    NSShadowAttributeName : shadow,
+    NSUnderlineStyleAttributeName : @(NSUnderlineStyleDouble | NSUnderlinePatternDot),
+    NSUnderlineColorAttributeName : UIColor.cyanColor,
+    NSStrikethroughStyleAttributeName : @(NSUnderlineStyleThick | NSUnderlinePatternDashDot),
+    NSStrikethroughColorAttributeName : UIColor.orangeColor,
+    NSStrokeWidthAttributeName : @(-25),
+    NSStrokeColorAttributeName : UIColor.magentaColor,
+    STUAttachmentAttributeName : [[STUTextAttachment alloc] initWithWidth:10
+                                                                    ascent:11
+                                                                   descent:12
+                                                                   leading:3
+                                                               imageBounds:CGRectMake(1, 2, 3, 4)
+                                                                 colorInfo:STUTextAttachmentUsesExtendedColors
+                                                      stringRepresentation:nil],
+    NSBaselineOffsetAttributeName : @(-7)
+  };
 }
 
 @interface TextStyleBufferTests : XCTestCase
@@ -52,6 +49,28 @@ static NSDictionary<NSAttributedStringKey, id> *lotsOfAttributes()
 {
   [super setUp];
   self.continueAfterFailure = false;
+}
+
+- (void)testColorStoragePreservesIdentityAndFlags
+{
+  NSShadow *const shadow = [[NSShadow alloc] init];
+  NSArray<UIColor *> *const colors = @[
+    shadow.shadowColor,
+    [UIColor colorWithWhite:0.45 alpha:0.75],
+    [UIColor colorWithRed:1.2 green:-0.1 blue:0.6 alpha:0.8],
+    UIColor.systemBlueColor,
+  ];
+  for (UIColor *const color in colors) {
+    Color original{color};
+    const ColorRef borrowed = original;
+    XCTAssertTrue(borrowed.uiColor() == color);
+    Color copy{borrowed};
+    Color moved{std::move(copy)};
+    XCTAssertNil(copy.uiColor());
+    XCTAssertTrue(moved.uiColor() == color);
+    XCTAssertTrue(CGColorEqualToColor(moved.cgColor(), color.CGColor));
+    XCTAssertEqual(moved.textFlags(), moved.resolvedTextFlags());
+  }
 }
 
 - (void)testLargeTextStyle
@@ -157,6 +176,23 @@ static NSDictionary<NSAttributedStringKey, id> *lotsOfAttributes()
 
     XCTAssertEqual(s->baselineOffsetInfo()->baselineOffset, baselineOffset);
   }
+}
+
+- (void)testAttachmentCopiesItsStringRepresentation
+{
+  // Swift imports the argument as String. Exercise the mutable Objective-C input directly.
+  NSMutableString *const label = [NSMutableString stringWithString:@"Star"];
+  STUTextAttachment *const attachment = [[STUTextAttachment alloc] initWithWidth:12
+                                                                          ascent:10
+                                                                         descent:2
+                                                                         leading:0
+                                                                     imageBounds:CGRectZero
+                                                                       colorInfo:STUTextAttachmentColorInfo{}
+                                                            stringRepresentation:label];
+  NSAttributedString *const text = [NSAttributedString stu_newWithSTUAttachment:attachment];
+  [label setString:@"Changed"];
+  XCTAssertEqualObjects(attachment.stringRepresentation, @"Star");
+  XCTAssertEqualObjects(text.stu_attributedStringByReplacingSTUAttachmentsWithStringRepresentations.string, @"Star");
 }
 
 - (void)testMergedAttachmentStylesRequireSeparateRunDelegates

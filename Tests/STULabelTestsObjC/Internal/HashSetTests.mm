@@ -162,7 +162,7 @@ struct PointerHasher {
     for (int j = 0; j < n; ++j) {
       const UInt16 r = d16(mt);
       const auto isEqual = [r](UInt16 value) { return value == r; };
-      const Optional<UInt> optValue = hs.find(HashCode{narrow_cast<UInt16>(~r)}, isEqual);
+      const Optional<stu::UInt> optValue = hs.find(HashCode{narrow_cast<UInt16>(~r)}, isEqual);
       if (optValue) {
         XCTAssertEqual(*optValue, r);
       }

@@ -146,7 +146,7 @@ STU_EXPORT
 /// Default value: @c .end
 @property (readonly) STULastLineTruncationMode lastLineTruncationMode;
 
-/// If the text frame's last line is truncated, this string will be inserted into into the text at
+/// If the text frame's last line is truncated, this string will be inserted into the text at
 /// the point where the truncation starts.
 ///
 /// If this string is nil or empty, an ellipsis '…' character will be used as the truncation token.
@@ -194,7 +194,7 @@ STU_EXPORT
 /// Default value: @c .end
 @property (nonatomic) STULastLineTruncationMode lastLineTruncationMode;
 
-/// If the text frame's last line is truncated, this string will be inserted into into the text at
+/// If the text frame's last line is truncated, this string will be inserted into the text at
 /// the point where the truncation starts.
 ///
 /// If this string is nil or empty, an ellipsis '…' character will be used as the truncation token.

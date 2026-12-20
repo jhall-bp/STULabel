@@ -6,12 +6,12 @@
 
 #include <unordered_map>
 
-using Int = stu::Int;
-using UInt = stu::UInt;
-using Byte = stu::Byte;
-
 template <typename Allocator>
 class ValidatingAllocator : public stu::AllocatorBase<ValidatingAllocator<Allocator>> {
+  using Int = stu::Int;
+  using UInt = stu::UInt;
+  using Byte = stu::Byte;
+
   std::unordered_map<Byte*, UInt> allocations_;
   Allocator allocator_;
 public:

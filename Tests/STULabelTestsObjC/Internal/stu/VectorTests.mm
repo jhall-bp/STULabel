@@ -50,8 +50,13 @@ TEST(Append)
   }
 }
 
+template <typename Array>
+using AppendToIntVector = decltype(declval<Vector<int>&>().append(declval<Array>()));
+
 TEST(AppendArray)
 {
+  static_assert(canApply<AppendToIntVector, ArrayRef<const int>>);
+  static_assert(!canApply<AppendToIntVector, ArrayRef<Byte>>);
   const auto test = [&](auto &vector) {
     vector.append(ArrayRef<int>());
     CHECK_EQ(vector.count(), 0);
@@ -174,7 +179,8 @@ template <> struct stu::IsBitwiseMovable<TestValueWithDestructor> : stu::True
 TEST(RemoveLast)
 {
   using Alloc = MoveOnlyAllocatorRef;
-  Vector<TestValueWithDestructor, 0, Alloc> vector(Alloc::create());
+  int releases[4]{};
+  Vector<ResourceOwner, 0, Alloc> vector(Alloc::create());
 #if STU_ASSERT_MAY_THROW
   CHECK_FAILS_ASSERT(vector.removeLast());
   CHECK_FAILS_ASSERT(vector.removeLast(1));
@@ -183,37 +189,36 @@ TEST(RemoveLast)
   vector.removeLast(0);
   vector.removeLast(-1);
   vector.removeLast(minValue<Int>);
-  vector.append(1);
-  CHECK_EQ(vector[0].value, 1);
+  vector.append(ResourceOwner{&releases[0]});
   vector.removeLast();
   CHECK_EQ(vector.count(), 0);
+  CHECK_EQ(releases[0], 1);
 #if STU_USE_ADDRESS_SANITIZER
   CHECK(__asan_address_is_poisoned(vector.begin()));
-#else
-  CHECK_EQ(vector.begin()[0].value, -123);
 #endif
-  vector.append(2);
-  vector.append(3);
-  vector.append(4);
+  vector.append(ResourceOwner{&releases[1]});
+  vector.append(ResourceOwner{&releases[2]});
+  vector.append(ResourceOwner{&releases[3]});
   vector.removeLast(0);
   CHECK_EQ(vector.count(), 3);
-  CHECK_EQ(vector[2].value, 4);
+  CHECK_EQ(vector[2].get(), &releases[3]);
   vector.removeLast(2);
   CHECK_EQ(vector.count(), 1);
-  CHECK_EQ(vector[0].value, 2);
+  CHECK_EQ(vector[0].get(), &releases[1]);
+  CHECK_EQ(releases[1], 0);
+  CHECK_EQ(releases[2], 1);
+  CHECK_EQ(releases[3], 1);
 #if STU_USE_ADDRESS_SANITIZER
   CHECK(__asan_address_is_poisoned(&vector.begin()[1]));
   CHECK(__asan_address_is_poisoned(&vector.begin()[2]));
-#else
-  CHECK_EQ(vector.begin()[1].value, -123);
-  CHECK_EQ(vector.begin()[2].value, -123);
 #endif
 }
 
 TEST(RemoveRange)
 {
   using Alloc = MoveOnlyAllocatorRef;
-  Vector<TestValueWithDestructor, 0, Alloc> vector(Alloc::create());
+  int releases[5]{};
+  Vector<ResourceOwner, 0, Alloc> vector(Alloc::create());
   vector.removeRange({0, 0});
   vector.removeRange({0, $});
   vector.removeRange({$, $});
@@ -223,27 +228,28 @@ TEST(RemoveRange)
   CHECK_FAILS_ASSERT(vector.removeRange({-1, $}));
   CHECK_FAILS_ASSERT(vector.removeRange({$ - 1, $}));
 #endif
-  vector.append(1);
+  vector.append(ResourceOwner{&releases[0]});
   vector.removeRange({0, $});
   CHECK_EQ(vector.count(), 0);
+  CHECK_EQ(releases[0], 1);
 #if STU_USE_ADDRESS_SANITIZER
   CHECK(__asan_address_is_poisoned(&vector.begin()[0]));
-#else
-  CHECK_EQ(vector.begin()[0].value, -123);
 #endif
-  vector.append(2);
-  vector.append(3);
-  vector.append(4);
-  vector.append(5);
+  vector.append(ResourceOwner{&releases[1]});
+  vector.append(ResourceOwner{&releases[2]});
+  vector.append(ResourceOwner{&releases[3]});
+  vector.append(ResourceOwner{&releases[4]});
   vector.removeRange({1, 3});
   CHECK_EQ(vector.count(), 2);
-  CHECK_EQ(vector[0].value, 2);
-  CHECK_EQ(vector[1].value, 5);
+  CHECK_EQ(vector[0].get(), &releases[1]);
+  CHECK_EQ(vector[1].get(), &releases[4]);
+  CHECK_EQ(releases[1], 0);
+  CHECK_EQ(releases[2], 1);
+  CHECK_EQ(releases[3], 1);
+  CHECK_EQ(releases[4], 0);
 #if STU_USE_ADDRESS_SANITIZER
   CHECK(__asan_address_is_poisoned(&vector.begin()[2]));
   CHECK(__asan_address_is_poisoned(&vector.begin()[3]));
-#else
-  CHECK_EQ(vector.begin()[2].value, -123);
 #endif
 }
 
@@ -397,6 +403,9 @@ TEST(EmbeddedAndExternalStorage)
 
 TEST(MoveConstructor)
 {
+  static_assert(!isConstructible<Vector<Int, 3>, Vector<Int>&&>);
+  static_assert(!isConstructible<Vector<Int, 3>, UninitializedArray<Int, Malloc>>);
+  static_assert(!isAssignable<Vector<Int, 3>&, Vector<Int>&&>);
 
   using Alloc = MoveOnlyAllocatorRef;
   {
@@ -460,24 +469,26 @@ TEST(MoveConstructor)
 
 TEST(MoveToArray)
 {
-  // TODO: Use explicit lambda template parameter when Xcode supports that.
-  auto test = [&](Int n, auto &&vector) {
-    using Alloc = RemoveReference<decltype(vector.allocator())>;
+  auto test = []<int size, typename Alloc>(Int n, Vector<Int, size, Alloc>&& vector) {
+#if STU_USE_ADDRESS_SANITIZER
     const auto *const p = vector.begin();
+#endif
     for (Int i = 0; i < n; ++i) {
       vector.append(i + 1);
     }
     Array<Int, Alloc> array = std::move(vector);
-    if (RemoveReference<decltype(vector)>::embeddedStorageCapacity > 0) {
-      for (Int i = 0; i < n; ++i) {
-#if STU_USE_ADDRESS_SANITIZER
-        CHECK(__asan_address_is_poisoned(&p[i]));
-#else
-        discard(p);
-#endif
-      }
+    CHECK_EQ(array.count(), n);
+    CHECK_EQ(vector.capacity(), 0);
+    for (Int i = 0; i < n; ++i) {
+      CHECK_EQ(array[i], i + 1);
     }
+#if STU_USE_ADDRESS_SANITIZER
+    for (Int i = 0; i < size; ++i) {
+      CHECK(__asan_address_is_poisoned(&p[i]));
+    }
+#endif
     Array<Int, Alloc> array2 = std::move(vector);
+    CHECK(array2.isEmpty());
   };
 
   using AllocRef = MoveOnlyAllocatorRef;

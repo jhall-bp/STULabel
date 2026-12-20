@@ -7,22 +7,28 @@ struct TextRenderingParityTests {
   private let size = CGSize(width: 300, height: 120)
 
   enum FontTransform: CaseIterable {
-    case identity, shear, rotation, translation
+    case identity, shear, rotation, scale
 
     var matrix: CGAffineTransform {
       switch self {
       case .identity: .identity
       case .shear: CGAffineTransform(a: 1, b: 0, c: 0.3, d: 1, tx: 0, ty: 0)
       case .rotation: CGAffineTransform(rotationAngle: 0.1).scaledBy(x: 0.9, y: 1.1)
-      case .translation: CGAffineTransform(translationX: 3, y: 2)
+      case .scale: CGAffineTransform(scaleX: 1.25, y: 0.875)
       }
+    }
+
+    func applied(to font: UIFont) -> UIFont {
+      var matrix = self.matrix
+      let copy = CTFontCreateCopyWithAttributes(font, 0, &matrix, nil)
+      #expect(CTFontGetMatrix(copy) == self.matrix)
+      return copy as UIFont
     }
   }
 
   private func text(strokeWidth: CGFloat, transform: FontTransform = .shear) -> NSAttributedString {
-    let descriptor = UIFont.systemFont(ofSize: 28).fontDescriptor.withMatrix(transform.matrix)
-    return NSAttributedString(string: "Affine ffi 123", attributes: [
-      .font: UIFont(descriptor: descriptor, size: 28),
+    NSAttributedString(string: "Affine ffi 123", attributes: [
+      .font: transform.applied(to: .systemFont(ofSize: 28)),
       .foregroundColor: UIColor.black, .strokeColor: UIColor.black, .strokeWidth: strokeWidth,
     ])
   }
@@ -52,7 +58,34 @@ struct TextRenderingParityTests {
     try checkDrawingPaths(string)
   }
 
-  private func checkDrawingPaths(_ string: NSAttributedString) throws {
+  @Test
+  func defaultShadowColorAsTextMatchesCoreText() throws {
+    // On Catalyst, NSShadow can supply a UIColor that is itself a tagged pointer.
+    let color = try #require(NSShadow().shadowColor as? UIColor)
+    let string = NSAttributedString(string: "Shadow", attributes: [
+      .font: UIFont.systemFont(ofSize: 28), .foregroundColor: color,
+    ])
+    try checkDrawingPaths(string, color: color)
+  }
+
+  @Test(arguments: [UIUserInterfaceStyle.light, .dark])
+  func resolvedTextColorsPreserveFlagsAndPixels(_ style: UIUserInterfaceStyle) throws {
+    let dynamic = UIColor { traits in
+      traits.userInterfaceStyle == .dark
+        ? UIColor(red: 1.2, green: -0.1, blue: 0.6, alpha: 0.8)
+        : UIColor(white: 0.45, alpha: 0.75)
+    }
+    let color = dynamic.resolvedColor(with: UITraitCollection(userInterfaceStyle: style))
+    let string = NSAttributedString(string: "Color", attributes: [
+      .font: UIFont.systemFont(ofSize: 28), .foregroundColor: color,
+    ])
+    let frame = STUTextFrame(STUShapedString(string), size: size, displayScale: 1)
+    #expect(frame.flags.contains(.mayNotBeGrayscale) == (style == .dark))
+    #expect(frame.flags.contains(.usesExtendedColor) == (style == .dark))
+    try checkDrawingPaths(string, color: color)
+  }
+
+  private func checkDrawingPaths(_ string: NSAttributedString, color: UIColor = .black) throws {
     let frame = STUTextFrame(
       STUShapedString(string, defaultBaseWritingDirection: .leftToRight),
       size: size, displayScale: 1)
@@ -68,10 +101,10 @@ struct TextRenderingParityTests {
     #expect(reference.contains { $0 != 0 })
     for drawingPath in 0..<3 {
       let options = STUTextFrame.DrawingOptions()
-      if drawingPath == 1 { options.overrideTextColor = .black }
+      if drawingPath == 1 { options.overrideTextColor = color }
       if drawingPath == 2 {
         options.highlightRange = STUTextRange(range: NSRange(0..<min(6, string.length)), type: .rangeInOriginalString)
-        options.highlightStyle = STUTextHighlightStyle { $0.textColor = .black }
+        options.highlightStyle = STUTextHighlightStyle { $0.textColor = color }
       }
       let bounds = frame.imageBounds(frameOrigin: origin, displayScale: 1, options: options)
       let actual = try pixels { context in
@@ -93,7 +126,7 @@ struct TextRenderingParityTests {
   func partialLigatureHighlightPreservesTransformedGlyphs(transform: FontTransform) throws {
     let font = try #require(UIFont(name: "HoeflerText-Regular", size: 28))
     let string = NSAttributedString(string: "ffi", attributes: [
-      .font: UIFont(descriptor: font.fontDescriptor.withMatrix(transform.matrix), size: 28),
+      .font: transform.applied(to: font),
       .foregroundColor: UIColor.black,
     ])
     let line = CTLineCreateWithAttributedString(string)
@@ -179,6 +212,56 @@ struct TextRenderingParityTests {
     asynchronous.configure(with: prerenderer)
     let expected = try pixels { synchronous.render(in: $0) }
     let actual = try pixels { asynchronous.render(in: $0) }
+    #expect(expected.contains { $0 != 0 })
+    #expect(actual == expected)
+  }
+
+  @Test(arguments: [false, true])
+  func prerenderedMixedStylesMatchExplicitDefaults(changingTraits: Bool) async throws {
+    let source = UITraitCollection {
+      $0.displayScale = 1
+      $0.userInterfaceStyle = .light
+      $0.preferredContentSizeCategory = .small
+    }
+    let target = changingTraits ? source.modifyingTraits {
+      $0.userInterfaceStyle = .dark
+      $0.preferredContentSizeCategory = .accessibilityLarge
+    } : source
+    let bold = UIFont.boldSystemFont(ofSize: 15)
+    let input = NSAttributedString([
+      ("A", [.font: bold, .foregroundColor: UIColor.red]),
+      ("B", [.font: bold, .foregroundColor: UIColor.blue]),
+      ("C", [.foregroundColor: UIColor.blue]),
+      ("D", [.underlineStyle: NSUnderlineStyle.single.rawValue]),
+      ("E", [.font: bold]),
+    ])
+    let renderer = STULabelPrerenderer(traitCollection: source)
+    renderer.attributedText = input
+    renderer.setSize(size, contentInsets: .zero, options: [])
+    let queue = DispatchQueue(label: "STULabelTests.mixed-defaults")
+    renderer.renderAsync(on: queue)
+    await withCheckedContinuation { continuation in
+      queue.async { continuation.resume() }
+    }
+
+    let layer = STULabelLayer()
+    layer.renderingTraitCollection = target
+    layer.configure(with: renderer)
+    layer.displayIfNeeded()
+    let explicit = NSMutableAttributedString(attributedString: input)
+    let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: target)
+    explicit.addAttribute(.font, value: body, range: NSRange(2..<4))
+    explicit.addAttribute(.foregroundColor, value: UIColor.label, range: NSRange(3..<5))
+    #expect(layer.attributedText == explicit)
+
+    let reference = STULabelLayer()
+    reference.renderingTraitCollection = target
+    reference.contentsScale = 1
+    reference.bounds = CGRect(origin: .zero, size: size)
+    reference.attributedText = explicit
+    reference.display()
+    let expected = try pixels { reference.render(in: $0) }
+    let actual = try pixels { layer.render(in: $0) }
     #expect(expected.contains { $0 != 0 })
     #expect(actual == expected)
   }

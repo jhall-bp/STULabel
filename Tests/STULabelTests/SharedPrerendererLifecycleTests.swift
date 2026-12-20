@@ -3,7 +3,17 @@ import Testing
 
 @MainActor
 private final class SharedPrerenderDisplayDelegate: NSObject, STULabelLayerDelegate {
+  var replacement: SharedPrerenderDisplayDelegate?
   var displayCount = 0
+
+  func labelLayer(_ layer: STULabelLayer, shouldDisplayAsynchronouslyWithProposedValue proposed: Bool) -> Bool {
+    if let replacement { layer.labelLayerDelegate = replacement }
+    return proposed
+  }
+
+  func labelLayerTextLayoutWasInvalidated(_ layer: STULabelLayer) {
+    if let replacement { layer.labelLayerDelegate = replacement }
+  }
 
   func labelLayer(_ labelLayer: STULabelLayer, didDisplayTextWith flags: STUTextFrame.Flags,
                   in contentBounds: CGRect) {
@@ -14,6 +24,29 @@ private final class SharedPrerenderDisplayDelegate: NSObject, STULabelLayerDeleg
 @MainActor
 struct SharedPrerendererLifecycleTests {
   private let size = CGSize(width: 240, height: 80)
+
+  @Test(arguments: [false, true])
+  func displayNotifiesTheCurrentDelegate(prerendered: Bool) {
+    let layer = STULabelLayer()
+    layer.bounds.size = size
+    layer.text = "Text"
+    let initial = SharedPrerenderDisplayDelegate()
+    let replacement = SharedPrerenderDisplayDelegate()
+    initial.replacement = replacement
+    layer.labelLayerDelegate = initial
+    if prerendered {
+      let source = STULabelPrerenderer(traitCollection: .current)
+      source.setSize(size, contentInsets: .zero)
+      source.attributedText = NSAttributedString(string: "Prerendered")
+      source.render()
+      layer.configure(with: source)
+    } else {
+      layer.display()
+    }
+    #expect(layer.labelLayerDelegate === replacement)
+    #expect(initial.displayCount == 0)
+    #expect(replacement.displayCount == 1)
+  }
 
   @Test
   func replacingMeasuredEmptyTextInvalidatesLayoutWithoutNeedingAShapedString() {
@@ -101,6 +134,31 @@ struct SharedPrerendererLifecycleTests {
     layer.configure(with: prerenderer)
     #expect(layer.bounds.size == prerenderer.sizeThatFits)
     #expect(layer.links[0].bounds == prerenderer.links[0].bounds)
+  }
+
+  @Test(arguments: [false, true])
+  func configuringTwoLayersKeepsDrawingOptionsIndependent(renderFirst: Bool) {
+    let prerenderer = STULabelPrerenderer(traitCollection: .current)
+    prerenderer.setSize(size, contentInsets: .zero)
+    prerenderer.attributedText = NSAttributedString(string: "Shared text")
+    prerenderer.overrideTextColor = .red
+    prerenderer.drawingBlock = { parameters in
+      #expect(parameters.options?.isFrozen == true)
+      parameters.draw()
+    }
+    if renderFirst { prerenderer.render() }
+    let first = STULabelLayer()
+    first.configure(with: prerenderer)
+    first.overrideTextColor = .blue
+    let second = STULabelLayer()
+    second.configure(with: prerenderer)
+    #expect(prerenderer.overrideTextColor == .red)
+    #expect(first.overrideTextColor == .blue)
+    #expect(second.overrideTextColor == .red)
+    if !renderFirst {
+      prerenderer.overrideTextColor = .green
+      #expect(second.overrideTextColor == .red)
+    }
   }
 
   @Test

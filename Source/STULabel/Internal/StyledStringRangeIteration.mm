@@ -29,6 +29,7 @@ ShouldStop forEachStyledStringRangeImpl(Range<Int32> stringRange,
   for (;;) {
     const TextStyle &next = style->next();
     const Int32 nextIndex = min(next.stringIndex(), stringRange.end);
+    STU_DEBUG_ASSERT(index < nextIndex);
     if (styleOverride && styleOverride->overriddenStyle() != style) {
       styleOverride->applyTo(*style);
     }
@@ -95,14 +96,16 @@ ShouldStop forEachStyledStringRange(const TextFrame &textFrame,
   const TextFrameLine &firstLine = textFrame.lines()[lineIndexRange.start];
   const TextFrameLine &lastLine = textFrame.lines()[lineIndexRange.end - 1];
   const TextStyle *style = &textFrame.firstNonTokenTextStyleForLineAtIndex(lineIndexRange.start);
-  const TextStyle *tokenStyle = &textFrame.firstTokenTextStyleForLineAtIndex(lineIndexRange.end - 1);
-  const Range<Int32> range1 = {firstLine.rangeInOriginalString.start, paragraph.excisedRangeInOriginalString().start};
-  const Range<Int32> range2 = {paragraph.excisedRangeInOriginalString().end, lastLine.rangeInOriginalString.end};
+  // Only the final line has the paragraph's token styles. Earlier lines must stop at
+  // their own end, even when the paragraph is truncated further on.
+  const auto excised = paragraph.excisedRangeInOriginalString();
+  const bool includesLastLine = lineIndexRange.end == paragraph.lineIndexRange().end;
+  const Range<Int32> range1 = {firstLine.rangeInOriginalString.start,
+                               includesLastLine ? excised.start : lastLine.rangeInOriginalString.end};
   const Int32 range1OffsetInTruncatedString =
       firstLine.rangeInTruncatedString.start - firstLine.rangeInOriginalString.start;
-  const Int32 range2OffsetInTruncatedString = lastLine.rangeInTruncatedString.end - lastLine.rangeInOriginalString.end;
-  Range<Int32> drawnRangeInTruncatedString{uninitialized};
-  Range<Int32> overrideRangeInTruncatedString{uninitialized};
+  Range<Int32> drawnRangeInTruncatedString{};
+  Range<Int32> overrideRangeInTruncatedString{};
   if (styleOverride) {
     drawnRangeInTruncatedString = styleOverride->drawnRange.rangeInTruncatedString();
     overrideRangeInTruncatedString = styleOverride->overrideRange.rangeInTruncatedString();
@@ -115,7 +118,8 @@ ShouldStop forEachStyledStringRange(const TextFrame &textFrame,
                                                        drawnRangeInTruncatedString,
                                                        overrideRangeInTruncatedString,
                                                        body);
-  if (!shouldStop && STU_UNLIKELY(range1.end < range2.start)) {
+  if (!shouldStop && STU_UNLIKELY(includesLastLine && !excised.isEmpty())) {
+    const TextStyle *tokenStyle = &textFrame.firstTokenTextStyleForLineAtIndex(lineIndexRange.end - 1);
     shouldStop = forEachStyledStringRangeImpl({0, paragraph.truncationTokenLength},
                                               paragraph.rangeOfTruncationTokenInTruncatedString().start,
                                               IsTruncationTokenRange{true},
@@ -125,8 +129,8 @@ ShouldStop forEachStyledStringRange(const TextFrame &textFrame,
                                               overrideRangeInTruncatedString,
                                               body);
     if (!shouldStop) {
-      shouldStop = forEachStyledStringRangeImpl(range2,
-                                                range2OffsetInTruncatedString,
+      shouldStop = forEachStyledStringRangeImpl({excised.end, lastLine.rangeInOriginalString.end},
+                                                lastLine.rangeInTruncatedString.end - lastLine.rangeInOriginalString.end,
                                                 IsTruncationTokenRange{false},
                                                 InOut{style},
                                                 styleOverride,

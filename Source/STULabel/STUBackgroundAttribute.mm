@@ -56,7 +56,7 @@ const NSAttributedStringKey STUBackgroundAttributeName = @"STUBackground";
 
 - (void)setCornerRadius:(CGFloat)cornerRadius
 {
-  _cornerRadius = clampFloatInput(cornerRadius);
+  _cornerRadius = clampNonNegativeFloatInput(cornerRadius);
 }
 
 - (void)setEdgeInsets:(UIEdgeInsets)edgeInsets
@@ -66,7 +66,7 @@ const NSAttributedStringKey STUBackgroundAttributeName = @"STUBackground";
 
 - (void)setBorderWidth:(CGFloat)borderWidth
 {
-  _borderWidth = clampFloatInput(borderWidth);
+  _borderWidth = clampNonNegativeFloatInput(borderWidth);
 }
 
 @end
@@ -96,9 +96,9 @@ FOR_ALL_FIELDS(DEFINE_GETTER)
 #define DECODE(Type, name) decode(decoder, @STU_STRINGIZE(name), Out{_##name});
   FOR_ALL_FIELDS(DECODE);
 #undef DECODE
-  _cornerRadius = clampFloatInput(_cornerRadius);
+  _cornerRadius = clampNonNegativeFloatInput(_cornerRadius);
   _edgeInsets = clampEdgeInsetsInput(_edgeInsets);
-  _borderWidth = clampFloatInput(_borderWidth);
+  _borderWidth = clampNonNegativeFloatInput(_borderWidth);
   return self;
 }
 

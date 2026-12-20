@@ -6,21 +6,26 @@ import Testing
 @MainActor
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["STU_LAYOUT_BENCHMARKS"] == "1"))
 struct TextFrameLayoutBenchmarks {
-  @Test func preshapedMultilingualLayout() throws {
-    #if DEBUG
-    Issue.record("Layout benchmarks require the Release build configuration.")
-    #else
+  static func preshapedSamples() -> [(String, STUShapedString)] {
     let font = UIFont(name: "HelveticaNeue", size: 18)!
-    let samples = [
+    return [
       ("Latin", String(repeating: "A quick brown fox jumps over a lazy dog. ", count: 8)),
       ("Arabic", String(repeating: "اختبار النص العربي والمسافات ", count: 8)),
       ("Emoji", String(repeating: "👩🏽‍🚀😀 🇦🇺✊🏿🌈 ", count: 12)),
       ("Indic", String(repeating: "क्षेत्र हिन्दी परीक्षण ", count: 12)),
+      ("CJK", String(repeating: "A漢字とかな B中文排版 C한글 ", count: 12)),
     ].map { name, string in
       (name, STUShapedString(
         NSAttributedString(string: string, attributes: [.font: font]),
         defaultBaseWritingDirection: .leftToRight))
     }
+  }
+
+  @Test func preshapedMultilingualLayout() throws {
+    #if DEBUG
+    Issue.record("Layout benchmarks require the Release build configuration.")
+    #else
+    let samples = Self.preshapedSamples()
     let iterations = 4_000
     let rounds = 9
     var durations = [[Double]](repeating: [], count: samples.count)

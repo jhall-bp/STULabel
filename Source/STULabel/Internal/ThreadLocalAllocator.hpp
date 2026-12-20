@@ -8,6 +8,8 @@ namespace stu_label {
 
 class ThreadLocalArenaAllocator : public ArenaAllocator<> {
   static thread_local ThreadLocalArenaAllocator* instance_pointer;
+  // A client callback (e.g. a truncation range adjuster) can measure another frame.
+  ThreadLocalArenaAllocator* const previous_;
 public:
   STU_INLINE_T
   static ThreadLocalArenaAllocator* instance() {
@@ -17,14 +19,13 @@ public:
   template <auto size>
   explicit STU_INLINE
   ThreadLocalArenaAllocator(Ref<InitialBuffer<size>> buffer)
-  : ArenaAllocator(buffer)
+  : ArenaAllocator(buffer), previous_{instance_pointer}
   {
-    STU_ASSERT(ThreadLocalArenaAllocator::instance() == nullptr);
-    ThreadLocalArenaAllocator::instance_pointer = this;
+    instance_pointer = this;
   }
 
   ~ThreadLocalArenaAllocator() {
-    ThreadLocalArenaAllocator::instance_pointer = nullptr;
+    instance_pointer = previous_;
   }
 
   ThreadLocalArenaAllocator(const ThreadLocalArenaAllocator&) = delete;
@@ -90,8 +91,8 @@ public:
   TempVector(MaxInitialCapacity maxInitialCapacity,
              ThreadLocalAllocatorRef allocator = ThreadLocalAllocatorRef{})
   : Base{UninitializedArray<T, ThreadLocalAllocatorRef>{
-           Capacity{min(maxInitialCapacity.value,
-                        allocator.get().freeCapacityInCurrentBuffer<T>())}}}
+           Capacity{min(maxInitialCapacity.value, allocator.get().freeCapacityInCurrentBuffer<T>())},
+           allocator}}
   {}
 };
 

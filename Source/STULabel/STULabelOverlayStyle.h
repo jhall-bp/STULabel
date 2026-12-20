@@ -51,7 +51,7 @@ STU_EXPORT
 
 - (instancetype)initWithStyle:(nullable STULabelOverlayStyle *)style NS_SWIFT_NAME(init(_:)) NS_DESIGNATED_INITIALIZER;
 
-@property (nonatomic, nullable) UIColor *color;
+@property (nonatomic, strong, nullable) UIColor *color;
 
 @property (nonatomic) UIEdgeInsets edgeInsets;
 
@@ -61,15 +61,15 @@ STU_EXPORT
 
 @property (nonatomic) CGFloat borderWidth;
 
-@property (nonatomic, nullable) UIColor *borderColor;
+@property (nonatomic, strong, nullable) UIColor *borderColor;
 
 @property (nonatomic) CFTimeInterval fadeInDuration;
 
 @property (nonatomic) CFTimeInterval fadeOutDuration;
 
-@property (nonatomic, nullable) CAMediaTimingFunction *fadeInTimingFunction;
+@property (nonatomic, strong, nullable) CAMediaTimingFunction *fadeInTimingFunction;
 
-@property (nonatomic, nullable) CAMediaTimingFunction *fadeOutTimingFunction;
+@property (nonatomic, strong, nullable) CAMediaTimingFunction *fadeOutTimingFunction;
 
 @end
 

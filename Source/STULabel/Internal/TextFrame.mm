@@ -34,13 +34,13 @@ TextFrame::SizeAndOffset TextFrame::objectSizeAndThisOffset(const TextFrameLayou
   const Int stylesTerminatorSize = TextStyle::sizeOfTerminatorWithStringIndex(layouter.rangeInOriginalString().end);
   const ArrayRef<const ColorRef> colors = layouter.colors();
 
-  return {.offset = verticalSearchTableSize + sanitizerGap + lineStringIndicesTableSize + sanitizerGap,
-          .size = verticalSearchTableSize + sanitizerGap + lineStringIndicesTableSize + sanitizerGap +
-                  sizeof(STUTextFrameData) + layouter.paragraphs().arraySizeInBytes() +
+  const UInt offset = verticalSearchTableSize + sanitizerGap + lineStringIndicesTableSize + sanitizerGap;
+  return {.size = offset + sizeof(STUTextFrameData) + layouter.paragraphs().arraySizeInBytes() +
                   layouter.lines().arraySizeInBytes() + sanitizerGap + colors.arraySizeInBytes() + sanitizerGap +
                   layouter.originalStringStyles().dataExcludingTerminator().arraySizeInBytes() +
                   sign_cast(stylesTerminatorSize) + layouter.truncationTokenTextStyleData().arraySizeInBytes() +
-                  sanitizerGap};
+                  sanitizerGap,
+          .offset = offset};
 }
 
 TextFrame::TextFrame(TextFrameLayouter &&layouter, UInt dataSize)
@@ -48,15 +48,15 @@ TextFrame::TextFrame(TextFrameLayouter &&layouter, UInt dataSize)
                        .lineCount = narrow_cast<Int32>(layouter.lines().count()),
                        ._colorCount = narrow_cast<UInt16>(layouter.colors().count()),
                        .layoutMode = layouter.layoutMode(),
-                       .size = narrow_cast<CGSize>(layouter.scaleInfo().scale * layouter.inverselyScaledFrameSize()),
-                       .textScaleFactor = layouter.scaleInfo().scale,
-                       .displayScale = layouter.scaleInfo().originalDisplayScale,
                        .rangeInOriginalStringIsFullString = layouter.rangeInOriginalStringIsFullString(),
                        ._layoutIterationCount = narrow_cast<UInt8>(layouter.layoutCallCount()),
-                       .rangeInOriginalString = layouter.rangeInOriginalString(),
                        .truncatedStringLength = layouter.truncatedStringLength(),
-                       .originalAttributedString = layouter.attributedString().attributedString,
-                       ._dataSize = dataSize}
+                       .rangeInOriginalString = layouter.rangeInOriginalString(),
+                       .size = narrow_cast<CGSize>(layouter.scaleInfo().scale * layouter.inverselyScaledFrameSize()),
+                       .displayScale = layouter.scaleInfo().originalDisplayScale,
+                       .textScaleFactor = layouter.scaleInfo().scale,
+                       ._dataSize = dataSize,
+                       .originalAttributedString = layouter.attributedString().attributedString}
 {
   incrementRefCount(originalAttributedString);
   const Range<Int32> stringRange = rangeInOriginalString();
@@ -97,7 +97,7 @@ TextFrame::TextFrame(TextFrameLayouter &&layouter, UInt dataSize)
     STU_ASSERT(p == _textStylesData);
     const TextStyleSpan originalStyles = layouter.originalStringStyles();
     copyConstructArray(originalStyles.dataExcludingTerminator(), p);
-    if (stringRange.start > 0) {
+    if (stringRange.start > 0 && !stringRange.isEmpty()) {
       TextStyle *const style = reinterpret_cast<TextStyle *>(p);
       STU_ASSERT(style->stringIndex() <= stringRange.start);
       style->setStringIndex(stringRange.start);

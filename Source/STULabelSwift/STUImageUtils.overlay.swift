@@ -85,7 +85,7 @@ public func stu_createCGImage(
 ///   - format: The image format parameters for the bitmap context.
 ///   - data:
 ///     A pointer to the destination in memory where the drawing is to be rendered. The size of
-///     this memory block should be at least pixelHeight*bytesPerRow bytes. Pass null if you want
+///     this memory block should be at least `max(1, heightInPixels) * bytesPerRow` bytes. Pass nil if you want
 ///     this function to allocate and manage the memory for the bitmap.
 ///   - bytesPerRow
 ///     The number of bytes of memory to use per row of the bitmap. If `data` is null,

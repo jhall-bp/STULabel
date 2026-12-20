@@ -30,7 +30,7 @@ typedef NS_CLOSED_ENUM(uint8_t, STUFirstLineOffsetType) {
   /// The offset value must be non-negative.
   STUOffsetOfFirstLineCenterFromTop = 2,
 
-  /// Offset from the top of the paragraph to the the vertical center above the baseline of the
+  /// Offset from the top of the paragraph to the vertical center above the baseline of the
   /// first text line's (largest) uppercase letters.
   ///
   /// Definition:
@@ -94,10 +94,10 @@ STU_EXPORT
 ///
 /// If the @c minimumBaselineDistance is greater than the default line height, half the difference
 /// will be added as additional spacing both before the first line and after the last line in the
-/// paragraph. (So that e.g. the text of multiple vertically adjacent labels views with the same
+/// paragraph. (So that e.g. the text of multiple vertically adjacent labels with the same
 /// @c minimumBaselineDistance will appear approximately evenly spaced.) If you don't want the
 /// first baseline of the paragraph pushed down by an increased @c minimumBaselineDistance,
-/// you can can counter this by specifying an appropriate @c firstLineOffset.
+/// you can counter this by specifying an appropriate @c firstLineOffset.
 ///
 /// The maximum @c minimumBaselineDistance of two adjacent paragraphs determines the effective
 /// minimum baseline distance between the last baseline of the leading paragraph and the first
@@ -110,7 +110,7 @@ STU_EXPORT
 ///       distances have been applied.
 @property (readonly) CGFloat minimumBaselineDistance;
 
-/// If this value is greater than zero, it dermines the maximum number of lines at the beginning of
+/// If this value is greater than zero, it determines the maximum number of lines at the beginning of
 /// the paragraph (the "initial lines") that should be indented as specified by
 /// @c initialLinesHeadIndent and @c initialLinesTailIndent.
 ///
@@ -118,8 +118,8 @@ STU_EXPORT
 /// will not apply to the initial lines (but @c headIndent and @c tailIndent still apply to the
 /// following lines).
 ///
-/// Setting an @c numberOfInitialLines value greater than 1 can be useful e.g. for reserving space
-/// for an icon or "drop cap" at the top of a paragraph.
+/// Set @c numberOfInitialLines to a value greater than 1 to reserve space for an icon or drop cap
+/// across multiple lines.
 ///
 /// If this property is zero, it has no effect.
 @property (readonly) NSInteger numberOfInitialLines;
@@ -127,13 +127,13 @@ STU_EXPORT
 /// This value determines the indentation of the initial lines of the paragraph on the left (right)
 /// side if the paragraph's base writing direction is left-to-right (right-to-left).
 ///
-/// The setter of this property replaces negatives values with zero.
+/// The setter of this property replaces negative values with zero.
 @property (readonly) CGFloat initialLinesHeadIndent;
 
 /// This value determines the indentation of the initial lines of the paragraph on the right (left)
 /// side if the paragraph's base writing direction is left-to-right (right-to-left).
 ///
-/// Following the @c NSLayoutConvention.tailIndent convention, the indentation is specified as a
+/// Following the @c NSParagraphStyle.tailIndent convention, the indentation is specified as a
 /// @b negative @b value.
 @property (readonly) CGFloat initialLinesTailIndent;
 
@@ -162,10 +162,10 @@ STU_EXPORT
 ///
 /// If the @c minimumBaselineDistance is greater than the default line height, half the difference
 /// will be added as additional spacing both before the first line and after the last line in the
-/// paragraph. (So that e.g. the text of multiple vertically adjacent labels views with the same
+/// paragraph. (So that e.g. the text of multiple vertically adjacent labels with the same
 /// @c minimumBaselineDistance will appear approximately evenly spaced.) If you don't want the
 /// first baseline of the paragraph pushed down by an increased @c minimumBaselineDistance,
-/// you can can counter this by specifying an appropriate @c firstLineOffset.
+/// you can counter this by specifying an appropriate @c firstLineOffset.
 ///
 /// The maximum @c minimumBaselineDistance of two adjacent paragraphs determines the effective
 /// minimum baseline distance between the last baseline of the leading paragraph and the first
@@ -178,7 +178,7 @@ STU_EXPORT
 ///       distances have been applied.
 @property (nonatomic) CGFloat minimumBaselineDistance;
 
-/// If this value is greater than zero, it dermines the maximum number of lines at the beginning of
+/// If this value is greater than zero, it determines the maximum number of lines at the beginning of
 /// the paragraph (the "initial lines") that should be indented as specified by
 /// @c initialLinesHeadIndent and @c initialLinesTailIndent.
 ///
@@ -186,18 +186,18 @@ STU_EXPORT
 /// will not apply to the initial lines (but @c headIndent and @c tailIndent still apply to the
 /// following lines).
 ///
-/// Setting an @c numberOfInitialLines value greater than 1 can be useful e.g. for reserving space
-/// for an icon or "drop cap" at the top of a paragraph.
+/// Set @c numberOfInitialLines to a value greater than 1 to reserve space for an icon or drop cap
+/// across multiple lines.
 ///
 /// If this property is zero, it has no effect.
 ///
-/// The setter of this property replaces negatives values with zero.
+/// The setter of this property replaces negative values with zero.
 @property (nonatomic) NSInteger numberOfInitialLines;
 
 /// This value determines the indentation of the initial lines of the paragraph on the left (right)
 /// side if the paragraph's base writing direction is left-to-right (right-to-left).
 ///
-/// The setter of this property replaces negatives values with zero.
+/// The setter of this property replaces negative values with zero.
 ///
 /// If @c numberOfInitialLines is zero, this property has no effect.
 @property (nonatomic) CGFloat initialLinesHeadIndent;
@@ -205,7 +205,7 @@ STU_EXPORT
 /// This value determines the indentation of the initial lines of the paragraph on the right (left)
 /// side if the paragraph's base writing direction is left-to-right (right-to-left).
 ///
-/// Following the @c NSLayoutConvention.tailIndent convention, the indentation is specified as a
+/// Following the @c NSParagraphStyle.tailIndent convention, the indentation is specified as a
 /// @b negative @b value.
 ///
 /// The setter of this property replaces positive values with zero.

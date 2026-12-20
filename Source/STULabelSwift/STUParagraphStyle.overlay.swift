@@ -27,7 +27,7 @@ public enum STUFirstLineOffset: Equatable {
   /// The offset value must be non-negative.
   case offsetOfFirstLineCenterFromTop(_: CGFloat)
 
-  /// Offset from the top of the paragraph to the the vertical center above the baseline of the
+  /// Offset from the top of the paragraph to the vertical center above the baseline of the
   /// first text line's (largest) uppercase letters.
   ///
   /// Definition:

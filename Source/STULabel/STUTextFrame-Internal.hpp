@@ -18,15 +18,13 @@ stu_label::Rect<CGFloat> STUTextFrameGetImageBoundsForRange(
 STU_EXTERN_C_BEGIN
 
 STUTextFrame * __nonnull
-  STUTextFrameCreateWithShapedString(__nullable Class cls,
-                                     STUShapedString * __nonnull shapedString,
+  STUTextFrameCreateWithShapedString(STUShapedString * __nonnull shapedString,
                                      CGSize size, CGFloat displayScale,
                                      STUTextFrameOptions * __nullable options)
     NS_RETURNS_RETAINED;
 
 STUTextFrame * __nullable
-  STUTextFrameCreateWithShapedStringRange(__nullable Class cls,
-                                          STUShapedString * __nonnull shapedString,
+  STUTextFrameCreateWithShapedStringRange(STUShapedString * __nonnull shapedString,
                                           NSRange stringRange,
                                           CGSize, CGFloat displayScale,
                                           STUTextFrameOptions *,

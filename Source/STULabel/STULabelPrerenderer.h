@@ -18,8 +18,9 @@ STU_ASSUME_NONNULL_AND_STRONG_BEGIN
 
 /// Can be used to lay out and render a label's text in advance on a non-main thread.
 ///
-/// Instances of this class can be safely created and used on a non-main thread, but concurrent
-/// access from multiple threads is not safe (unless all accesses are non-mutating).
+/// You can create and use a prerenderer on a background thread. Mutations require exclusive access.
+/// While rendering is in progress, avoid separate layout and drawing operations on its shaped
+/// string and text frame. Use the label or layer configuration API to hand off the result.
 ///
 /// @note If the text contains links, set the prerenderer's @c overrideLinkColor to the target label's
 ///       @c tintColor, or its @c disabledLinkColor when the label is disabled and that color is non-null.
@@ -124,11 +125,8 @@ STU_EXPORT
 
 // MARK: - STUTextFrameOptions properties
 
-/// Sets @c maximumNumberOfLines, @c lastLineTruncationMode, @c truncationToken,
-/// @c minimumTextScaleFactor, @c textScaleFactorStepSize, @c textScalingBaselineAdjustment and
-/// @c lastHyphenationLocationInRangeCallback.
-///
-/// @c options.defaultTextAlignment is ignored.
+/// Applies the text frame options while preserving the prerenderer's @c defaultTextAlignment.
+/// Pass nil to restore the default label options.
 - (void)setTextFrameOptions:(nullable STUTextFrameOptions *)options;
 
 /// Default value: @c .default

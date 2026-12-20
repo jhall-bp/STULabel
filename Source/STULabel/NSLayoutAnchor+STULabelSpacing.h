@@ -31,7 +31,7 @@ typedef NS_CLOSED_ENUM(uint8_t, STUFirstOrLastBaseline) {
 ///
 /// @note The constant value of the returned layout constraint is calculated from the specified
 ///       parameters and content of the involved labels. It will be automatically updated when the
-///       label content changes. Don't set the layout constaint's constant value directly.
+///       label content changes. Don't set the layout constraint's constant value directly.
 ///       If you want to change the offset, set the @c stu_labelSpacingConstraintOffset property.
 - (NSLayoutConstraint *)stu_constraintWithRelation:(NSLayoutRelation)relation
                                                 to:(STUFirstOrLastBaseline)baseline
@@ -60,7 +60,7 @@ typedef NS_CLOSED_ENUM(uint8_t, STUFirstOrLastBaseline) {
 ///
 /// - Note: The constant value of the returned layout constraint is calculated from the specified
 ///         parameters and the content of the involved labels. It will be automatically updated
-///         when the label content changes. Don't set the layout constaint's constant value
+///         when the label content changes. Don't set the layout constraint's constant value
 ///         directly. If you want to change the offset, set the value of the
 ///         @c stu_labelSpacingConstraintOffset property.
 - (NSLayoutConstraint *)stu_constraintWithRelation:(NSLayoutRelation)relation
@@ -78,7 +78,7 @@ typedef NS_CLOSED_ENUM(uint8_t, STUFirstOrLastBaseline) {
 /// with a spacing specified as a multiple of the default spacing.
 ///
 /// If @c self is an anchor for a baseline of a @c STULabel view, the default spacing is
-/// calculated as the sum of the label text line's below above the baseline and the anchor text
+/// calculated as the sum of the label text line's height below the baseline and the anchor text
 /// line's height above the baseline. If the anchor is not a @c STULabel baseline anchor, the
 /// default spacing equals the label text line's height below the baseline. The line height values
 /// are calculated like the values returned by @c STULabel.layoutInfo.
@@ -88,7 +88,7 @@ typedef NS_CLOSED_ENUM(uint8_t, STUFirstOrLastBaseline) {
 ///
 /// - Note: The constant value of the returned layout constraint is calculated from the specified
 ///         parameters and the content of the involved labels. It will be automatically updated
-///         when the label content changes. Don't set the layout constaint's constant value
+///         when the label content changes. Don't set the layout constraint's constant value
 ///         directly. If you want to change the offset, set the value of the
 ///         @c stu_labelSpacingConstraintOffset property.
 - (NSLayoutConstraint *)stu_constraintWithRelation:(NSLayoutRelation)relation

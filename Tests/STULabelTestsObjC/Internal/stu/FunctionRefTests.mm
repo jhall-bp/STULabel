@@ -26,6 +26,16 @@ TEST(Basics)
 {
   static_assert(!isDefaultConstructible<FunctionRef<Int(Int)>>);
   {
+    struct Qualified {
+      int operator()() & { return 1; }
+      int operator()() && { return 2; }
+    };
+    Qualified callable;
+    FunctionRef<int()> ref{callable};
+    CHECK_EQ(ref(), 1);
+    CHECK_EQ(FunctionRef<int()>{Qualified{}}(), 2);
+  }
+  {
     FunctionRef<Int(Int)> f = add3;
     static_assert(!noexcept(f(1)));
     CHECK_EQ(f(2), 5);
@@ -49,8 +59,16 @@ TEST(Basics)
 #endif
 }
 
-TEST(OptionalFunctionrRef)
+static STU_NO_INLINE bool hasCallable(Int (*function)(Int))
 {
+  Optional<FunctionRef<Int(Int)>> opt{function};
+  return bool(opt);
+}
+
+TEST(OptionalFunctionRef)
+{
+  CHECK(hasCallable(add3));
+  CHECK(!hasCallable(nullptr));
   Optional<FunctionRef<Int(Int)>> opt;
   CHECK(!opt);
   CHECK(opt == none);

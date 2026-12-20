@@ -218,7 +218,7 @@ struct TextFrameLineBreakingTests {
     #expect(lines[1].rangeInOriginalString == NSRange(8..<10))
     #expect(lines[1].trailingWhitespaceInTruncatedStringUTF16Length == 0)
     #expect(lines[1].width == typographicWidth("st"))
-    assertSnapshot(of: image(f), as: .image(perceptualPrecision: 0.99))
+    assertSnapshot(of: image(f), as: .image(perceptualPrecision: 0.99).platformReference)
   }
 
   @Test func `Line width is checked after inserting a hyphen`() {
@@ -260,7 +260,7 @@ struct TextFrameLineBreakingTests {
     #expect(lines[1].rangeInOriginalString == NSRange(5..<7))
     #expect(lines[1].trailingWhitespaceInTruncatedStringUTF16Length == 0)
     // The vertical hyphen position isn't yet optimal.
-    assertSnapshot(of: image(f), as: .image(perceptualPrecision: 0.99))
+    assertSnapshot(of: image(f), as: .image(perceptualPrecision: 0.99).platformReference)
   }
 
   @Test func `Hyphen in the middle of a left-to-right right-to-left line`() {
@@ -274,7 +274,7 @@ struct TextFrameLineBreakingTests {
     expectApproximatelyEqual(lines[0].width, width, tolerance: width * CGFloat(Float32.ulpOfOne))
     #expect(lines[1].rangeInOriginalString == NSRange(10..<12))
     #expect(lines[1].trailingWhitespaceInTruncatedStringUTF16Length == 0)
-    assertSnapshot(of: image(f), as: .image(perceptualPrecision: 0.99))
+    assertSnapshot(of: image(f), as: .image(perceptualPrecision: 0.99).platformReference)
   }
 
   @Test func `Line break after zero-width space in right-to-left line`() {
@@ -447,6 +447,26 @@ struct TextFrameLineBreakingTests {
     }
   }
 
+  @Test
+  func hyphenationWithMissingFontAndFallbackGlyph() throws {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.hyphenationFactor = 1
+    let text = NSAttributedString(
+      string: "electroencephalogram", attributes: [.paragraphStyle: paragraph])
+    let options = STUTextFrameOptions { builder in
+      builder.lastHyphenationLocationInRangeFinder = { _, range in
+        STUHyphenationLocation(
+          index: range.contains(2) ? 2 : NSNotFound,
+          hyphen: UnicodeScalar("🌈").value, options: [])
+      }
+    }
+    let frame = textFrame(text, width: 56, options)
+    try #require(frame.lines.count > 1)
+    #expect(frame.lines[0].hasInsertedHyphen)
+    #expect(frame.lines[0].rangeInOriginalString == NSRange(0..<2))
+    #expect(frame.lines[0].width <= 56)
+  }
+
   @Test func `Finder-based hyphenation`() {
     let paraStyle = NSMutableParagraphStyle()
     paraStyle.hyphenationFactor = 1
@@ -506,7 +526,7 @@ struct TextFrameLineBreakingTests {
       range: NSRange(2..<3))
     let width = typographicWidth("TestTest")
     let f = textFrame(string, width: width)
-    assertSnapshot(of: image(f), as: .image(perceptualPrecision: 0.99))
+    assertSnapshot(of: image(f), as: .image(perceptualPrecision: 0.99).platformReference)
   }
 
   @Test func `Right-to-left justification`() {
@@ -520,7 +540,7 @@ struct TextFrameLineBreakingTests {
       range: NSRange(4..<5))
     let width = typographicWidth("הבדיקההבדיקה")
     let f = textFrame(string, width: width)
-    assertSnapshot(of: image(f), as: .image(perceptualPrecision: 0.99))
+    assertSnapshot(of: image(f), as: .image(perceptualPrecision: 0.99).platformReference)
   }
 
   @Test func `Justification with a hyphen in a left-to-right right-to-left line`() {
@@ -533,6 +553,6 @@ struct TextFrameLineBreakingTests {
       .underlineStyle, value: NSUnderlineStyle.single.rawValue,
       range: NSRange(6..<7))
     let f = textFrame(string, width: typographicWidth("اختباراختباراختبار"))
-    assertSnapshot(of: image(f), as: .image(perceptualPrecision: 0.99))
+    assertSnapshot(of: image(f), as: .image(perceptualPrecision: 0.99).platformReference)
   }
 }

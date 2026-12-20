@@ -43,7 +43,7 @@ struct Parameter {
   template <bool enable = !isReference<T>>
     requires (enable)
   STU_CONSTEXPR
-  Parameter& operator=(T other) {
+  Parameter& operator=(const T& other) {
     value = other;
     return *this;
   }

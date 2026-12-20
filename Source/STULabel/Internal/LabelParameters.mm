@@ -8,23 +8,52 @@ NSAttributedString *attributedStringByAddingMissingLabelDefaults(
     NSAttributedString *__unsafe_unretained attributedString,
     FunctionRef<UIFont *()> defaultFont)
 {
-  NSMutableAttributedString *__block result;
-  const NSRange fullRange{0, attributedString.length};
-  // Enumerate each attribute separately so adjacent missing values coalesce even
-  // when unrelated attributes differ. Copy only when a default is actually needed.
-  for (NSAttributedStringKey key : {NSFontAttributeName, NSForegroundColorAttributeName}) {
-    [attributedString enumerateAttribute:key
-                                 inRange:fullRange
-                                 options:0
-                              usingBlock:^(id value, NSRange range, BOOL *) {
-                                if (value)
-                                  return;
-                                if (!result) {
-                                  result = [attributedString mutableCopy];
-                                }
-                                id defaultValue = key == NSFontAttributeName ? defaultFont() : UIColor.labelColor;
-                                [result addAttribute:key value:defaultValue range:range];
-                              }];
+  const auto string = (__bridge CFAttributedStringRef)attributedString;
+  const CFIndex length = sign_cast(attributedString.length);
+  const auto fontKey = (__bridge CFStringRef)NSFontAttributeName;
+  const auto colorKey = (__bridge CFStringRef)NSForegroundColorAttributeName;
+  NSMutableAttributedString *result = nil;
+  const auto addDefault = [&](CFStringRef key, CFRange range) {
+    if (!result) result = [attributedString mutableCopy];
+    id value = key == fontKey ? defaultFont() : UIColor.labelColor;
+    [result addAttribute:(__bridge NSString *)key value:value
+                   range:NSRange{sign_cast(range.location), sign_cast(range.length)}];
+  };
+
+  // Check both attributes together while the text style changes from run to run.
+  CFIndex start = 0;
+  CFTypeRef previousFont = nullptr;
+  CFTypeRef previousColor = nullptr;
+  while (start < length) {
+    CFRange range;
+    const auto attributes = CFAttributedStringGetAttributes(string, start, &range);
+    const auto font = CFDictionaryGetValue(attributes, fontKey);
+    const auto color = CFDictionaryGetValue(attributes, colorKey);
+    const CFIndex end = range.location + range.length;
+    if (!font || !color) {
+      if (end < length) break;
+      // The final run includes the common case of a single style for the whole string.
+      const CFRange suffix{start, length - start};
+      if (!font) addDefault(fontKey, suffix);
+      if (!color) addDefault(colorKey, suffix);
+    }
+    start = end;
+    if (font == previousFont && color == previousColor) break;
+    previousFont = font;
+    previousColor = color;
+  }
+
+  // A gap or repeated style can span many unrelated changes (e.g. links or underlines).
+  // Use the longest range of each key so each missing span needs just one edit.
+  for (const auto key : {fontKey, colorKey}) {
+    for (CFIndex i = start; i < length;) {
+      CFRange range;
+      if (!CFAttributedStringGetAttributeAndLongestEffectiveRange(
+              string, i, key, CFRange{i, length - i}, &range)) {
+        addDefault(key, range);
+      }
+      i = range.location + range.length;
+    }
   }
   return result ? [result copy] : attributedString;
 }

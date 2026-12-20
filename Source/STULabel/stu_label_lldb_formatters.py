@@ -4,7 +4,7 @@
 
 # Import this script from the lldb command line or from ~/.lldbinit with:
 #
-#  command script import {path-to-STULabel-source}/STULabel/stu_label_lldb_formatters.py
+#  command script import {path-to-STULabel-source}/Source/STULabel/stu_label_lldb_formatters.py
 
 import lldb
 import os
@@ -447,28 +447,18 @@ def getTextStyleInfoOffsets(valobj):
   if cachedTextStyleInfoOffsets is None:
     value = valobj.target.FindFirstGlobalVariable('stu_label::TextStyle::infoOffsets')
     assert(value.IsValid())
-    array = []
-    for i in range(0, value.GetNumChildren()):
-      array.append(value.GetChildAtIndex(i).GetValueAsUnsigned())
-    cachedTextStyleInfoOffsets = array
+    # std::array may expose a single storage field instead of individual children.
+    data = value.GetData()
+    error = lldb.SBError()
+    offsets = data.ReadRawData(error, 0, data.GetByteSize())
+    assert error.Success() and len(offsets) == 256
+    cachedTextStyleInfoOffsets = offsets
   return cachedTextStyleInfoOffsets
 
-cachedTextStylesOverrideInfoOffset = None
-def getTextStylesOverrideInfoOffset(valobj):
-  global cachedTextStylesOverrideInfoOffset
-  if cachedTextStylesOverrideInfoOffset is None:
-    type = getType(valobj, 'stu_label::TextStyleOverride')
-    assert(type.IsValid())
-    styleOffset = 0
-    infosOffset = 0
-    for field in type.get_fields_array():
-      if field.GetName() == "style_":
-        styleOffset = field.GetOffsetInBytes()
-      elif field.GetName() == "styleInfos_":
-        infosOffset = field.GetOffsetInBytes()
-    assert(styleOffset and infosOffset)
-    cachedTextStylesOverrideInfoOffset = infosOffset - styleOffset
-  return cachedTextStylesOverrideInfoOffset
+def getTextStyleOverride(valobj, address):
+  overrideType = getType(valobj, 'stu_label::TextStyleOverride')
+  styleField = next(f for f in overrideType.get_fields_array() if f.GetName() == 'style_')
+  return valobj.CreateValueFromAddress('override', address - styleField.GetOffsetInBytes(), overrideType)
 
 def createPointerValueFromInt(valobj, name, pointerType, value):
   target = valobj.GetTarget()
@@ -484,7 +474,6 @@ class TextStyle_ChildrenProvider:
     self.valobj = valobj
     type = valobj.GetType()
     self.isPointerOrReference = type.IsPointerType() or type.IsReferenceType()
-    self.pointerSize = valobj.GetTarget().GetAddressByteSize()
     self.update()
 
   def num_children(self):
@@ -581,22 +570,26 @@ class TextStyle_ChildrenProvider:
     if self.flags:
       offsets = getTextStyleInfoOffsets(self.valobj)
       global textStyleInfos
+      source = self.valobj
+      sourceBits = bits
       if self.isOverrideStyle:
-        overrideInfoOffset = getTextStylesOverrideInfoOffset(self.valobj)
+        override = getTextStyleOverride(self.valobj, self.address)
+        decorations = override.GetChildMemberWithName('decorationInfos_')
+        source = override.GetChildMemberWithName('overriddenStyle_').Dereference().GetNonSyntheticValue()
+        sourceBits = source.GetChildMemberWithName('bits').GetValueAsUnsigned()
       for typeName, index in textStyleInfos:
         if self.flags & (1 << index):
           name = typeName[:1].lower() + typeName[1:]
           self.optionalChildrenIndices[name] = 6 + len(self.optionalChildren)
-          if not self.isOverrideStyle:
-            type = getType(self.valobj, "stu_label::TextStyle" + typeName)
-            offsetIndex = bits & ((1 << (index_flags + index)) - 1)
-            offset = offsets[offsetIndex]
-            self.optionalChildren.append(self.valobj.CreateChildAtOffset(name, offset, type))
+          type = getType(self.valobj, "stu_label::TextStyle" + typeName)
+          # TextStyle::nonnullInfoFromOverride only redirects background through stroke.
+          if self.isOverrideStyle and 1 <= index <= 5:
+            address = decorations.GetChildAtIndex(index - 1).GetValueAsUnsigned()
+            child = self.valobj.CreateValueFromAddress(name, address, type)
           else:
-            type = getType(self.valobj, "const stu_label::TextStyle" + typeName)
-            offset = overrideInfoOffset + self.pointerSize*(index - 1)
-            self.optionalChildren.append(self.valobj.CreateChildAtOffset(name, offset,
-                                                                         type.GetPointerType()))
+            offsetIndex = sourceBits & ((1 << (index_flags + index)) - 1)
+            child = source.CreateChildAtOffset(name, offsets[offsetIndex], type)
+          self.optionalChildren.append(child)
 
   def has_children(self):
     return self.address != 0
@@ -743,7 +736,7 @@ class STUTextFrameData_ChildrenProvider:
       self.isPointerOrReference = type != valueType
       self.paragraphType = getType(valobj, 'const STUTextFrameParagraph')
       self.lineType = getType(valobj, 'const STUTextFrameLine')
-      self.colorType = getType(valobj, 'const CGColorRef')
+      self.colorType = getType(valobj, 'const stu_label::ColorRef')
       self.textStyleType = getType(valobj, 'const stu_label::TextStyle')
       self.stringStartIndicesType = getType(valobj, 'const stu_label::StringStartIndices')
       self.float32Type = getType(valobj, 'const stu::Float32')
@@ -901,14 +894,14 @@ def __lldb_init_module(dbg, dict):
     ' -x "^stu_label::HashTableBucket<"')
 
   dbg.HandleCommand(
-    'type summary add -w stu_label --summary-string "\{count = ${var.count_}\}"'
+    r'type summary add -w stu_label --summary-string "\{count = ${var.count_}\}"'
     ' -x "^stu_label::HashTable<"')
 
   dbg.HandleCommand(
     'type synthetic add -w stu_label -l stu_label_lldb_formatters.NSArrayRef_ChildrenProvider'
     ' -x "^stu_label::NSArrayRef<"')
   dbg.HandleCommand(
-    'type summary add -w stu_label --summary-string "\{count = ${svar.count}\}"'
+    r'type summary add -w stu_label --summary-string "\{count = ${svar.count}\}"'
     ' -x "^stu_label::NSArrayRef<"')
 
   dbg.HandleCommand(

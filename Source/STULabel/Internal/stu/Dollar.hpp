@@ -13,13 +13,13 @@ struct Dollar {
   template <typename T>
   STU_CONSTEXPR_T
   friend DollarOffset<T> operator+(Dollar, T value) {
-    return DollarOffset<T>{move(value)};
+    return DollarOffset<T>{std::move(value)};
   }
 
   template <typename T>
   STU_CONSTEXPR_T
   friend DollarOffset<T> operator+(T value, Dollar) {
-    return DollarOffset<T>{move(value)};
+    return DollarOffset<T>{std::move(value)};
   }
 
   template <typename T>
@@ -122,7 +122,7 @@ struct DollarOffset : Comparable<DollarOffset<T>> {
     requires (enable)
   STU_CONSTEXPR_T
   friend DollarOffset operator+(const T& lhs, DollarOffset rhs)
-                        noexcept(noexcept(isNothrowCompoundAddable<T>))
+                        noexcept(isNothrowCompoundAddable<T> && isNothrowMoveConstructible<T>)
   {
     rhs += lhs;
     return rhs;
@@ -132,7 +132,7 @@ struct DollarOffset : Comparable<DollarOffset<T>> {
     requires (enable)
   STU_CONSTEXPR_T
   friend DollarOffset operator+(DollarOffset lhs, const T& rhs)
-                        noexcept(noexcept(isNothrowCompoundAddable<T>))
+                        noexcept(isNothrowCompoundAddable<T> && isNothrowMoveConstructible<T>)
   {
     lhs += rhs;
     return lhs;
@@ -142,7 +142,7 @@ struct DollarOffset : Comparable<DollarOffset<T>> {
     requires (enable)
   STU_CONSTEXPR_T
   friend DollarOffset operator-(const T& lhs, DollarOffset rhs)
-                        noexcept(noexcept(isNothrowCompoundSubtractable<T>))
+                        noexcept(isNothrowCompoundSubtractable<T> && isNothrowMoveConstructible<T>)
   {
     rhs -= lhs;
     return rhs;
@@ -152,7 +152,7 @@ struct DollarOffset : Comparable<DollarOffset<T>> {
     requires (enable)
   STU_CONSTEXPR_T
   friend DollarOffset operator-(DollarOffset lhs, const T& rhs)
-                        noexcept(noexcept(isNothrowCompoundSubtractable<T>))
+                        noexcept(isNothrowCompoundSubtractable<T> && isNothrowMoveConstructible<T>)
   {
     lhs -= rhs;
     return lhs;

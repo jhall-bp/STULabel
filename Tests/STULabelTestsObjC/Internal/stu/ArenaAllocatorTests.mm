@@ -87,7 +87,7 @@ TEST(AllocateDeallocate)
   alloc.deallocate(p8, n3);
   CHECK_EQ(alloc.freeCapacityInCurrentBuffer<Byte>(), n3 + 1);
 #if !STU_NO_EXCEPTIONS
-  CHECK_THROWS_BAD_ALLOC(alloc.allocate(maxValue<UInt> / 2 - 4094 - minAllocationGap));
+  CHECK_THROWS_BAD_ALLOC(alloc.allocate(maxValue<stu::UInt> / 2 - 4094 - minAllocationGap));
 #endif
 }
 

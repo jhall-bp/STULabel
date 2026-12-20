@@ -145,19 +145,19 @@ public:
   {
     initWithRValueVector(std::move(other));
   }
+  // Only vectors with the same ownership convention can exchange buffers.
+  // Heap-only vectors may allocate odd capacities, which here denote borrowed storage.
   template <int s>
+    requires (s != 0 && minEmbeddedStorageCapacity != 0 && minEmbeddedStorageCapacity >= s)
   STU_INLINE
   Vector(Vector<T, s, AllocatorRef>&& other) noexcept
   : Vector{std::move(other).allocator()}
   {
-    static_assert(minEmbeddedStorageCapacity >= s,
-                  "The moved from Vector cannot have a greater embedded storage capacity.");
-    static_assert(s != -1 || minEmbeddedStorageCapacity != 0);
     static_assert(s <= 0 || isNothrowMoveConstructible<T>);
     initWithRValueVector(std::move(other));
   }
 
-  Vector& operator=(Vector<T, 0, AllocatorRef>&& other) noexcept {
+  Vector& operator=(Vector&& other) noexcept requires (minEmbeddedStorageCapacity == 0) {
     if (this != &other) {
       destroy();
       Base::allocator() = std::move(other).allocator();
@@ -175,6 +175,7 @@ public:
 
   STU_INLINE
   Vector(UninitializedArray<T, AllocatorRef> uninitializeArray) noexcept
+    requires (minEmbeddedStorageCapacity == 0)
   : Vector{std::move(uninitializeArray).allocator()}
   {
     begin_ = uninitializeArray.begin();
@@ -192,6 +193,7 @@ public:
     noexcept(minEmbeddedStorageCapacity == 0 && !STU_ASSERT_MAY_THROW)
   {
     Base::decreaseCapacityToCountAndMoveToAllocatedArrayIfNeccesary_bitwiseMovableElements(sizeof(T));
+    capacity_ = 0;
     return {down_cast<T*>(std::exchange(begin_, nullptr)),
             std::exchange(count_, 0),
             std::move(*this).allocator()};
@@ -315,12 +317,11 @@ public:
   }
 
 public:
-  template <typename Array,
-            typename U = RemoveReference<decltype(declval<const Array&>()[0])>>
-    requires (isConvertible<const Array&, ArrayRef<U>>)
+  template <typename Array>
+    requires (isConvertible<const Array&, ArrayRef<const T>>)
   STU_INLINE
   void append(const Array& arrayRef) {
-    const ArrayRef<U> array = arrayRef;
+    const ArrayRef<const T> array = arrayRef;
     if (array.isEmpty()) return;
     const Int count = count_;
     STU_PRECONDITION(!this->aliases(array[0]));
@@ -413,7 +414,8 @@ private:
     const Int m = count - (i + n);
     if (m != 0) {
       static_assert(isBitwiseMovable<T>);
-      memmove(p, p + n, sign_cast(m)*sizeof(T));
+      // Relocate the tail. Only the destination owns the moved elements.
+      memmove(static_cast<void*>(p), p + n, sign_cast(m)*sizeof(T));
     }
     sanitizer::annotateContiguousArray(begin(), capacity_, count, count - n);
   }
@@ -465,9 +467,6 @@ public:
     if constexpr (s > 0) {
       if (other.begin_ == other.embeddedStorage().buffer()) {
         if (other.count_ == 0) return;
-        if constexpr (minEmbeddedStorageCapacity < s) {
-          ensureFreeCapacity(other.count_);
-        }
         sanitizer::annotateContiguousArray(begin(), capacity_, Int{0}, other.count_);
         static_assert(isBitwiseMovable<T>);
         memcpy(begin_, other.begin_, sign_cast(other.count_)*sizeof(T));

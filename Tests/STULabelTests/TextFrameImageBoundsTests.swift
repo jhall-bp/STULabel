@@ -9,6 +9,15 @@ import UIKit
 @MainActor
 @Suite(.snapshots(record: .missing))
 struct TextFrameImageBoundsTests {
+  private func checkCachedBounds(_ frame: STUTextFrame) {
+    let first = frame.imageBounds(frameOrigin: .zero)
+    let cached = frame.imageBounds(frameOrigin: .zero)
+    #expect(abs(first.minX - cached.minX) < 0.00001)
+    #expect(abs(first.minY - cached.minY) < 0.00001)
+    #expect(abs(first.maxX - cached.maxX) < 0.00001)
+    #expect(abs(first.maxY - cached.maxY) < 0.00001)
+  }
+
   @Test
   func cachedGlyphBoundsPreserveBackgroundImageBounds() {
     let frame = STUTextFrame(
@@ -17,12 +26,28 @@ struct TextFrameImageBoundsTests {
           .font: UIFont.systemFont(ofSize: 18), .backgroundColor: UIColor.red,
         ]), defaultBaseWritingDirection: .leftToRight),
       size: CGSize(width: 200, height: 100), displayScale: 0)
-    let first = frame.imageBounds(frameOrigin: .zero)
-    let cached = frame.imageBounds(frameOrigin: .zero)
-    #expect(abs(first.minX - cached.minX) < 0.00001)
-    #expect(abs(first.minY - cached.minY) < 0.00001)
-    #expect(abs(first.maxX - cached.maxX) < 0.00001)
-    #expect(abs(first.maxY - cached.maxY) < 0.00001)
+    checkCachedBounds(frame)
+  }
+
+  @Test(arguments: [false, true])
+  func cachedGlyphBoundsPreserveDecoratedShadows(partialShadow: Bool) {
+    let shadow = NSShadow()
+    shadow.shadowOffset = CGSize(width: -10, height: 6)
+    shadow.shadowBlurRadius = 3
+    shadow.shadowColor = UIColor.black
+    let text = NSMutableAttributedString(
+      string: "Gyps", attributes: [.font: UIFont(name: "HelveticaNeue", size: 24)!])
+    let all = NSRange(0..<text.length)
+    if partialShadow {
+      text.addAttribute(.strokeWidth, value: -12, range: all)
+      text.addAttribute(.shadow, value: shadow, range: NSRange(0..<1))
+    } else {
+      text.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: all)
+      text.addAttribute(.shadow, value: shadow, range: all)
+    }
+    let frame = STUTextFrame(
+      STUShapedString(text), size: CGSize(width: 200, height: 100), displayScale: 2)
+    checkCachedBounds(frame)
   }
 
   @Test
@@ -173,7 +198,7 @@ struct TextFrameImageBoundsTests {
       of: self.image(
         tf, tf.range(forRangeInOriginalString: NSRange(2...3)),
         options),
-      as: .image, named: "if_with_shadow")
+      as: .image.platformReference, named: "if_with_shadow")
   }
 
   @Test
@@ -197,7 +222,7 @@ struct TextFrameImageBoundsTests {
     options.highlightStyle = STUTextHighlightStyle { b in
       b.setStroke(width: 0, color: UIColor.clear, doNotFill: false)
     }
-    assertSnapshot(of: self.image(tf, nil, options), as: .image, named: "LL_unstroked")
+    assertSnapshot(of: self.image(tf, nil, options), as: .image.platformReference, named: "LL_unstroked")
 
     options.highlightRange = STUTextRange(range: NSRange(1...1), type: .rangeInOriginalString)
     options.highlightStyle = STUTextHighlightStyle { b in

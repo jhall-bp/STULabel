@@ -16,7 +16,6 @@
 #import "Internal/TextFrameLayouter.hpp"
 
 #import "Internal/InputClamping.hpp"
-#import "Internal/STUPlaceholderObjects.h"
 #import "Internal/TextLineSpan.hpp"
 
 #include "Internal/DefineUIntOnCatalystToWorkAroundGlobalNamespacePollution.h"
@@ -35,7 +34,8 @@ NSRange STUTextFrameRangeGetRangeInTruncatedString(STUTextFrameRange range)
   return {.location = start, .length = end - start};
 }
 
-STU_EXPORT
+// LLDB reads this symbol to locate the variable-length arrays in frames and shaped strings.
+STU_EXPORT __attribute__((used))
 const bool __STULabelWasBuiltWithAddressSanitizer = STU_USE_ADDRESS_SANITIZER;
 
 @implementation STUTextFrame
@@ -47,7 +47,6 @@ Unretained<STUTextFrame * __nonnull> stu_label::emptySTUTextFrame()
       STUTextFrame *,
       instance,
       STUTextFrameCreateWithShapedStringRange(
-          nil,
           [STUShapedString emptyShapedStringWithDefaultBaseWritingDirection : STUWritingDirectionLeftToRight],
           NSRange {},
           CGSizeZero,
@@ -64,19 +63,10 @@ Unretained<STUTextFrame * __nonnull> stu_label::emptySTUTextFrame()
 
 + (nonnull instancetype)allocWithZone:(struct _NSZone *__unused)zone
 {
-  static Class textFrameClass;
-  static STUUninitializedTextFrame *textFramePlaceholder;
-  static dispatch_once_t once;
-  dispatch_once_f(&once, nullptr, [](void *) {
-    textFrameClass = STUTextFrame.class;
-    textFramePlaceholder = stu_createClassInstance(STUUninitializedTextFrame.class, 0);
-  });
-
-  if (self == textFrameClass) {
-    return (__bridge_transfer id)CFRetain((__bridge CFTypeRef)textFramePlaceholder);
-  } else {
-    return stu_createClassInstance(self, 0);
-  }
+  // Layout determines the size of the inline frame data. The initializers leave
+  // this shared receiver untouched and allocate the complete frame after layout.
+  STU_STATIC_CONST_ONCE(STUTextFrame *, placeholder, stu_createClassInstance(STUTextFrame.class, 0));
+  return placeholder;
 }
 
 - (instancetype)init
@@ -105,18 +95,16 @@ Unretained<STUTextFrame * __nonnull> stu_label::emptySTUTextFrame()
                                       options:(STUTextFrameOptions *__nullable)options
                              cancellationFlag:(nullable const STUCancellationFlag *)cancellationFlag
 {
-  return (id)STUTextFrameCreateWithShapedStringRange(
-      self.class, shapedString, stringRange, size, displayScale, options, cancellationFlag);
+  return STUTextFrameCreateWithShapedStringRange(
+      shapedString, stringRange, size, displayScale, options, cancellationFlag);
 }
 
-STUTextFrame *__nonnull STUTextFrameCreateWithShapedString(__nullable Class cls,
-                                                           STUShapedString *__unsafe_unretained __nonnull shapedString,
+STUTextFrame *__nonnull STUTextFrameCreateWithShapedString(STUShapedString *__unsafe_unretained __nonnull shapedString,
                                                            CGSize frameSize,
                                                            CGFloat displayScale,
                                                            STUTextFrameOptions *__nullable options) NS_RETURNS_RETAINED
 {
-  return STUTextFrameCreateWithShapedStringRange(cls,
-                                                 shapedString,
+  return STUTextFrameCreateWithShapedStringRange(shapedString,
                                                  NSRange{0, sign_cast(shapedString->shapedString->stringLength)},
                                                  frameSize,
                                                  displayScale,
@@ -126,8 +114,7 @@ STUTextFrame *__nonnull STUTextFrameCreateWithShapedString(__nullable Class cls,
 
 STU_NO_INLINE
 STUTextFrame *__nullable
-STUTextFrameCreateWithShapedStringRange(__nullable Class cls,
-                                        STUShapedString *NS_VALID_UNTIL_END_OF_SCOPE stuShapedString,
+STUTextFrameCreateWithShapedStringRange(STUShapedString *NS_VALID_UNTIL_END_OF_SCOPE stuShapedString,
                                         NSRange stringRange,
                                         CGSize frameSize,
                                         CGFloat displayScale,
@@ -148,10 +135,7 @@ STUTextFrameCreateWithShapedStringRange(__nullable Class cls,
     textFrameClass = STUTextFrame.class;
     defaultOptions = [[STUTextFrameOptions alloc] init];
   });
-  if (!cls) {
-    STU_ANALYZER_ASSUME(textFrameClass != nil);
-    cls = textFrameClass;
-  }
+  STU_ANALYZER_ASSUME(textFrameClass != nil);
   if (!options) {
     STU_ANALYZER_ASSUME(defaultOptions != nil);
     options = defaultOptions;
@@ -173,11 +157,11 @@ STUTextFrameCreateWithShapedStringRange(__nullable Class cls,
       return nil;
   }
 
-  const UInt instanceSize = roundUpToMultipleOf<alignof(TextFrame)>(class_getInstanceSize(cls));
+  const UInt instanceSize = roundUpToMultipleOf<alignof(TextFrame)>(class_getInstanceSize(textFrameClass));
   const auto oso = TextFrame::objectSizeAndThisOffset(layouter);
   Byte *const p = static_cast<Byte *>(malloc(instanceSize + oso.size));
   memset(p, 0, instanceSize);
-  STUTextFrame *const instance = stu_constructClassInstance(cls, p);
+  STUTextFrame *const instance = stu_constructClassInstance(textFrameClass, p);
   STU_DEBUG_ASSERT([instance isKindOfClass:textFrameClass]);
   const_cast<STUTextFrameData *&>(instance->data) =
       new (p + instanceSize + oso.offset) TextFrame(std::move(layouter), oso.size - oso.offset);

@@ -27,7 +27,7 @@ using namespace stu_label;
 {
   // When the view of a UITargetedDragPreview instance is inserted into the view hierarchy, its
   // contentScaleFactor is reset to the screen's scale. Since we don't do the insertion ourselves
-  // and we don't want the view to appear pixelated when when it's the subview of a zoomed-in label,
+  // and we don't want the view to appear pixelated when it's the subview of a zoomed-in label,
   // we clamp the scale here.
   [super setContentScaleFactor:max(contentScaleFactor, self.superview.contentScaleFactor)];
 }

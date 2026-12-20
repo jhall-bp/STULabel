@@ -304,7 +304,7 @@ struct TextFrame : STUTextFrameData {
   ~TextFrame();
 
 private:
-  friend STUTextFrame* ::STUTextFrameCreateWithShapedStringRange(Class, STUShapedString*, NSRange,
+  friend STUTextFrame* ::STUTextFrameCreateWithShapedStringRange(STUShapedString*, NSRange,
                                                                  CGSize, CGFloat,
                                                                  STUTextFrameOptions*,
                                                                  const STUCancellationFlag*);

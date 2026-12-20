@@ -9,6 +9,24 @@ struct SwiftWrapperTests {
   let font = UIFont(name: "HelveticaNeue", size: 20)!
 
   @Test
+  func bitmapBackgroundReplacesPreviousPixelsAndPreservesTheFillColor() throws {
+    var pixels = [UInt8](repeating: 255, count: 8)
+    try pixels.withUnsafeMutableBytes { buffer in
+      let context = try #require(stu_createCGBitmapContext(
+        widthInPixels: 2, heightInPixels: 1,
+        backgroundColor: UIColor(white: 0, alpha: 0.5).cgColor,
+        data: buffer.baseAddress, bytesPerRow: 8))
+      context.fill(CGRect(x: 1, y: 0, width: 1, height: 1))
+      context.flush()
+    }
+    // BGRA with premultiplied alpha. Only the second pixel was painted twice.
+    #expect(pixels[0] == 0)
+    #expect((127...128).contains(pixels[3]))
+    #expect(pixels[4] == 0)
+    #expect((191...192).contains(pixels[7]))
+  }
+
+  @Test
   func fullySpecifiedTextReassignmentPreservesShapedText() {
     let label = STULabel()
     let text = NSAttributedString(
@@ -35,6 +53,33 @@ struct SwiftWrapperTests {
     layer.configure(with: prerenderer)
     #expect(layer.releasesShapedStringAfterRendering == !explicitLayerPreference)
     #expect(!layer.releasesTextFrameAfterRendering)
+
+    let next = STULabelPrerenderer(traitCollection: .current)
+    next.releasesShapedStringAfterRendering = false
+    next.releasesTextFrameAfterRendering = true
+    layer.configure(with: next)
+    #expect(!layer.releasesShapedStringAfterRendering)
+    #expect(layer.releasesTextFrameAfterRendering)
+
+    layer.configure(with: STULabelPrerenderer(traitCollection: .current))
+    layer.configure(with: prerenderer)
+    #expect(layer.releasesShapedStringAfterRendering == !explicitLayerPreference)
+  }
+
+  @Test
+  func aReusedLayerImportsTheInsetDirectionFromEachPrerenderer() {
+    let layer = STULabelLayer()
+    let renderer = STULabelPrerenderer(traitCollection: .current)
+    renderer.userInterfaceLayoutDirection = .leftToRight
+    let size = CGSize(width: 200, height: 60)
+    renderer.setSize(size, directionalContentInsets: .init(top: 0, leading: 10, bottom: 0, trailing: 20))
+    layer.configure(with: renderer)
+    layer.userInterfaceLayoutDirection = .rightToLeft
+    #expect(layer.contentInsets.left == 20)
+    renderer.setSize(size, contentInsets: .init(top: 0, left: 10, bottom: 0, right: 20))
+    layer.configure(with: renderer)
+    layer.userInterfaceLayoutDirection = .rightToLeft
+    #expect(layer.contentInsets.left == 10)
   }
 
   @Test

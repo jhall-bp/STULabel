@@ -13,6 +13,7 @@ TEST_CASE_START(AllocationTests)
 #if STU_ASSERT_MAY_THROW
 TEST(AllocatorBasePreconditionAssert)
 {
+  using stu::UInt;
   ValidatingMalloc allocator;
   #if !STU_NO_EXCEPTIONS
   CHECK_THROWS_BAD_ALLOC(allocator.allocate(maxValue<UInt> / 2 + 1));

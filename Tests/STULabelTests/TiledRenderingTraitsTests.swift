@@ -48,6 +48,88 @@ nonisolated private final class TileDrawObservations: @unchecked Sendable {
 
 @MainActor
 struct TiledRenderingTraitsTests {
+  private func makeDetachedTiles(height: CGFloat) throws -> (CALayer, STULabelLayer, CALayer) {
+    let viewport = CALayer()
+    viewport.bounds = CGRect(x: 0, y: 0, width: 320, height: 480)
+    viewport.masksToBounds = true
+    let layer = STULabelLayer()
+    layer.frame = CGRect(x: 0, y: 0, width: 320, height: height)
+    layer.contentsScale = 1
+    layer.clipsContentToBounds = true
+    layer.neverUsesGrayscaleBitmapFormat = true
+    layer.text = "Tall"
+    viewport.addSublayer(layer)
+    layer.display()
+    let tiled = try #require(layer.sublayers?.first)
+    tiled.layoutIfNeeded()
+    tiled.display()
+    return (viewport, layer, tiled)
+  }
+
+  @Test(arguments: [CGFloat(160), 320])
+  func tilesCanShrinkToAPartialRow(width: CGFloat) throws {
+    let (viewport, layer, tiled) = try makeDetachedTiles(height: 6000)
+    withExtendedLifetime((viewport, layer)) {
+      for size in [CGSize(width: width, height: 250), CGSize(width: 320, height: 6000)] {
+        tiled.frame.size = size
+        tiled.layoutIfNeeded()
+        tiled.display()
+        let frames = (tiled.sublayers ?? []).filter { $0.contents != nil }.map(\.frame)
+        let visible = tiled.bounds.intersection(viewport.bounds)
+        let covered = frames.map { $0.intersection(visible) }.reduce(CGFloat.zero) {
+          $0 + $1.width * $1.height
+        }
+        #expect(covered == visible.width * visible.height)
+        #expect(frames.allSatisfy(tiled.bounds.contains))
+      }
+    }
+  }
+
+  @Test
+  func detachedTileStorageIsIndependentOfDocumentHeight() throws {
+    var samples: [Int] = []
+    for height: CGFloat in [6000, 24000] {
+      let (viewport, layer, tiled) = try makeDetachedTiles(height: height)
+      withExtendedLifetime((viewport, layer)) {
+        let images = (tiled.sublayers ?? []).compactMap { $0.contents }.map { $0 as! CGImage }
+        let bytes = images.reduce(0) { $0 + $1.height * $1.bytesPerRow }
+        #expect(bytes > 0)
+        samples.append(bytes)
+      }
+    }
+    #expect(samples.first == samples.last)
+  }
+
+  @Test
+  func aRotatedLabelCanRecoverFromAZeroWidthViewport() throws {
+    let (viewport, layer, tiled) = try makeDetachedTiles(height: 6000)
+    layer.setAffineTransform(CGAffineTransform(rotationAngle: .pi / 8))
+    viewport.bounds = CGRect(x: 160, y: 2800, width: 0, height: 300)
+    tiled.setNeedsLayout()
+    tiled.layoutIfNeeded()
+    tiled.display()
+    viewport.bounds = CGRect(x: 0, y: 2800, width: 320, height: 300)
+    tiled.setNeedsLayout()
+    tiled.layoutIfNeeded()
+    tiled.display()
+    #expect((tiled.sublayers ?? []).contains { $0.contents != nil })
+  }
+
+  @Test
+  func tilesCanShrinkToZeroAndExpandAgain() throws {
+    let (viewport, layer, tiled) = try makeDetachedTiles(height: 6000)
+    withExtendedLifetime((viewport, layer)) {
+      let size = tiled.bounds.size
+      tiled.bounds = .zero
+      tiled.layoutIfNeeded()
+      tiled.display()
+      tiled.bounds.size = size
+      tiled.layoutIfNeeded()
+      tiled.display()
+      #expect((tiled.sublayers ?? []).contains { $0.contents != nil })
+    }
+  }
+
   @Test(arguments: [false, true], [false, true])
   func `Drawing uses target traits after the parent display scope ends`(
     tiled: Bool, customDrawing: Bool
@@ -101,22 +183,27 @@ struct TiledRenderingTraitsTests {
         if style == .dark {
           #expect(images.allSatisfy { $0.colorSpace?.model == .rgb })
         }
-        let image = try #require(images.first)
-        let context = try #require(CGContext(
-          data: nil, width: image.width, height: image.height,
-          bitsPerComponent: 8, bytesPerRow: image.width * 4,
-          space: CGColorSpace(name: CGColorSpace.sRGB)!,
-          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
-        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-        let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
-        let coloredPixels = stride(from: 0, to: context.bytesPerRow * image.height, by: 4)
-          .filter { bytes[$0 + 3] > 128 }
-        #expect(!coloredPixels.isEmpty)
-        #expect(coloredPixels.allSatisfy {
-          style == .dark
-            ? bytes[$0] > 100 && bytes[$0 + 1] < 10 && bytes[$0 + 2] < 10
-            : bytes[$0] > 100 && bytes[$0 + 1] > 100 && bytes[$0 + 2] > 100
-        })
+        // Edge tiles can be entirely blank. Check every rendered pixel, independently of tile order.
+        var hasText = false
+        for image in images {
+          let context = try #require(CGContext(
+            data: nil, width: image.width, height: image.height,
+            bitsPerComponent: 8, bytesPerRow: image.width * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+          context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+          let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+          let pixels = stride(from: 0, to: context.bytesPerRow * image.height, by: 4)
+          let colorsMatch = pixels.allSatisfy {
+            if bytes[$0 + 3] <= 128 { return true }
+            hasText = true
+            return style == .dark
+              ? bytes[$0] > 100 && bytes[$0 + 1] < 10 && bytes[$0 + 2] < 10
+              : bytes[$0] > 100 && bytes[$0 + 1] > 100 && bytes[$0 + 2] > 100
+          }
+          #expect(colorsMatch)
+        }
+        #expect(hasText)
       }
       let draws = observations.take()
       #expect(!draws.isEmpty)

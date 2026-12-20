@@ -58,4 +58,23 @@ struct ParagraphLayoutRegressionTests {
     #expect(!frame.flags.contains(.isTruncated))
     #expect(frame.truncatedAttributedString.string == text.string)
   }
+
+  @Test(arguments: [STUTextLayoutMode.default, .textKit], [STULastLineTruncationMode.clip, .end])
+  func aBlankParagraphUsesItsOwnTerminatorFont(
+    mode: STUTextLayoutMode, truncation: STULastLineTruncationMode
+  ) {
+    let large = UIFont.systemFont(ofSize: 56)
+    let small = UIFont.systemFont(ofSize: 10)
+    let text = NSMutableAttributedString(string: "A\r\n", attributes: [.font: large])
+    text.append(NSAttributedString(string: "\r\n", attributes: [.font: small]))
+    let frame = STUTextFrame(
+      STUShapedString(text, defaultBaseWritingDirection: .leftToRight),
+      size: CGSize(width: 200, height: large.lineHeight + small.lineHeight + 1), displayScale: 2,
+      options: STUTextFrameOptions {
+        $0.textLayoutMode = mode
+        $0.lastLineTruncationMode = truncation
+      })
+    #expect(frame.lines.count == 2)
+    #expect(frame.truncatedAttributedString.string == text.string)
+  }
 }

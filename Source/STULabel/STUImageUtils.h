@@ -9,8 +9,8 @@ STU_EXTERN_C_BEGIN
 
 typedef NS_ENUM(uint8_t, STUPredefinedCGImageFormat) {
   STUPredefinedCGImageFormatRGB NS_SWIFT_NAME(rgb) = 0,
-                                              STUPredefinedCGImageFormatExtendedRGB = 1,
-                                              STUPredefinedCGImageFormatGrayscale = 2
+  STUPredefinedCGImageFormatExtendedRGB = 1,
+  STUPredefinedCGImageFormatGrayscale = 2
 } NS_SWIFT_NAME(STUCGImageFormat.Predefined);
 enum
 {
@@ -75,7 +75,7 @@ __nullable CGImageRef stu_createCGImage(CGSize size,
 /// @param format The image format parameters for the bitmap context.
 /// @param data
 ///        A pointer to the destination in memory where the drawing is to be rendered. The size of
-///        this memory block should be at least pixelHeight*bytesPerRow bytes. Pass null if you want
+///        this memory block should be at least max(1, heightInPixels) * bytesPerRow bytes. Pass null if you want
 ///        this function to allocate and manage the memory for the bitmap.
 /// @param bytesPerRow
 ///        The number of bytes of memory to use per row of the bitmap. If @c data is null,

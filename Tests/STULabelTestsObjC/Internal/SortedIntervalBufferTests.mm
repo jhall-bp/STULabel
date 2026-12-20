@@ -11,6 +11,19 @@ using namespace stu_label;
 
 @implementation SortedIntervalBufferTests
 
+- (void)testExplicitArenaInNestedLayout
+{
+  ThreadLocalArenaAllocator::InitialBuffer<256> first, second;
+  ThreadLocalArenaAllocator outer{Ref{first}};
+  {
+    ThreadLocalArenaAllocator inner{Ref{second}};
+    TempVector<int> vector{MaxInitialCapacity{4}, outer};
+    XCTAssertEqual(&vector.allocator().get(), &outer);
+    XCTAssertEqual(ThreadLocalArenaAllocator::instance(), &inner);
+  }
+  XCTAssertEqual(ThreadLocalArenaAllocator::instance(), &outer);
+}
+
 - (void)testAdd
 {
   ThreadLocalArenaAllocator::InitialBuffer<1024> buffer;
@@ -62,7 +75,8 @@ using namespace stu_label;
   XCTAssertEqual(sib.intervals()[1], range(10, 13));
   sib.add({-4, 14});
   XCTAssertEqual(sib.intervals().count(), 1);
-  XCTAssertEqual(sib.intervals()[0], range(-4, 14));
+  TempArray<Range<int>> intervals = std::move(sib);
+  XCTAssertEqual(intervals[0], range(-4, 14));
 }
 
 @end

@@ -23,14 +23,14 @@ static Rect<CGFloat> renderBoundsForTextFrameImageBounds(Rect<CGFloat> imageBoun
   case STULabelHorizontalAlignmentLeft: {
     minX = info.layoutBounds.x.start - edgeInsets.left;
     maxX = minX + sizeIncludingEdgeInsets.width;
-    exceedsBounds = imageBounds.x.start + tolerance<minX | imageBounds.x.end - tolerance> maxX;
+    exceedsBounds = (imageBounds.x.start + tolerance < minX) | (imageBounds.x.end - tolerance > maxX);
     maxX = min(maxX, imageBounds.x.end);
     break;
   }
   case STULabelHorizontalAlignmentRight: {
     maxX = info.layoutBounds.x.end + edgeInsets.right;
     minX = maxX - sizeIncludingEdgeInsets.width;
-    exceedsBounds = imageBounds.x.end - tolerance > maxX | imageBounds.x.start + tolerance < minX;
+    exceedsBounds = (imageBounds.x.end - tolerance > maxX) | (imageBounds.x.start + tolerance < minX);
     minX = max(minX, imageBounds.x.start);
     break;
   }
@@ -51,14 +51,14 @@ static Rect<CGFloat> renderBoundsForTextFrameImageBounds(Rect<CGFloat> imageBoun
   case STULabelVerticalAlignmentTop: {
     minY = info.layoutBounds.y.start - edgeInsets.top;
     maxY = minY + sizeIncludingEdgeInsets.height;
-    exceedsBounds |= imageBounds.y.start + tolerance<minY | imageBounds.y.end - tolerance> maxY;
+    exceedsBounds |= (imageBounds.y.start + tolerance < minY) | (imageBounds.y.end - tolerance > maxY);
     maxY = min(maxY, imageBounds.y.end);
     break;
   }
   case STULabelVerticalAlignmentBottom: {
     maxY = info.layoutBounds.y.end + edgeInsets.bottom;
     minY = maxY - sizeIncludingEdgeInsets.height;
-    exceedsBounds |= imageBounds.y.end - tolerance > maxY | imageBounds.y.start + tolerance < minY;
+    exceedsBounds |= (imageBounds.y.end - tolerance > maxY) | (imageBounds.y.start + tolerance < minY);
     minY = max(minY, imageBounds.y.start);
     break;
   }
@@ -183,33 +183,26 @@ LabelTextFrameRenderInfo labelTextFrameRenderInfo(const STUTextFrame *__unsafe_u
     mode = LabelRenderMode::tiledSublayer;
   }
 
-  // Not using grayscale pixel formats when synchronously drawing into a CALayer context seems
-  // to improve performance.
-  const bool isGrayscale =
-      mode != LabelRenderMode::drawInCAContext && !params.neverUseGrayscaleBitmapFormat &&
-      !(frameFlags & STUTextFrameMayNotBeGrayscale) &&
-      (!params.drawingBlock || (params.drawingBlockColorOptions & STULabelDrawingBlockOnlyUsesTextColors));
-
-  bool shouldDrawBackgroundColor =
-      (params.backgroundColorFlags() & ColorFlags::isOpaque) &&
-      (mode == LabelRenderMode::drawInCAContext || (mode == LabelRenderMode::image && isGrayscale));
-
   const bool useExtendedColor =
       (allowExtendedRGBBitmapFormat && !params.neverUsesExtendedRGBBitmapFormat) &&
       ((frameFlags & STUTextUsesExtendedColor) ||
        ((params.drawingBlockColorOptions & STULabelDrawingBlockUsesExtendedColors) && params.drawingBlock));
 
-  if (!useExtendedColor && (params.backgroundColorFlags() & ColorFlags::isExtended)) {
-    shouldDrawBackgroundColor = false;
-  }
+  // Equal RGB components can still be outside the range of an 8-bit gray bitmap.
+  const bool isGrayscale =
+      !useExtendedColor && mode != LabelRenderMode::drawInCAContext && !params.neverUseGrayscaleBitmapFormat &&
+      !(frameFlags & STUTextFrameMayNotBeGrayscale) &&
+      (!params.drawingBlock || (params.drawingBlockColorOptions & STULabelDrawingBlockOnlyUsesTextColors));
 
-  if (shouldDrawBackgroundColor && isGrayscale && (params.backgroundColorFlags() & ColorFlags::isNotGray)) {
-    shouldDrawBackgroundColor = false;
-  }
+  const auto background = params.backgroundColorFlags();
+  const bool shouldDrawBackgroundColor =
+      (background & ColorFlags::isOpaque) && (useExtendedColor || !(background & ColorFlags::isExtended)) &&
+      (mode == LabelRenderMode::drawInCAContext ||
+       (mode == LabelRenderMode::image && isGrayscale && !(background & ColorFlags::isNotGray)));
 
-  const auto imageFormat = isGrayscale         ? STUPredefinedCGImageFormatGrayscale
-                           : !useExtendedColor ? STUPredefinedCGImageFormatRGB
-                                               : STUPredefinedCGImageFormatExtendedRGB;
+  const auto imageFormat = useExtendedColor ? STUPredefinedCGImageFormatExtendedRGB
+                           : isGrayscale    ? STUPredefinedCGImageFormatGrayscale
+                                            : STUPredefinedCGImageFormatRGB;
   return {.bounds = bounds,
           .mode = mode,
           .imageFormat = imageFormat,

@@ -610,9 +610,9 @@ TextFlags TextStyleBuffer::encodeStringRangeStyle(Range<Int> range,
         const auto colorInfo = context.textAttachment->_colorInfo;
         if (!(colorInfo & STUTextAttachmentIsGrayscale)) {
           flags |= TextFlags::mayNotBeGrayscale;
-          if (colorInfo & STUTextAttachmentUsesExtendedColors) {
-            flags |= TextFlags::usesExtendedColor;
-          }
+        }
+        if (colorInfo & STUTextAttachmentUsesExtendedColors) {
+          flags |= TextFlags::usesExtendedColor;
         }
         auto *const info = new (next) TextStyle::AttachmentInfo{context.textAttachment};
         next = info + 1;

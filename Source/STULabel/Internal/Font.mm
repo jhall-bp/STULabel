@@ -20,7 +20,8 @@ namespace stu_label {
 STU_NO_INLINE
 CTFont *defaultCoreTextFont()
 {
-  STU_STATIC_CONST_ONCE(UIFont *, value, [UIFont systemFontOfSize:12]);
+  // Match Core Text's font for a run with no font attribute, including in truncation tokens.
+  STU_STATIC_CONST_ONCE(UIFont *, value, [UIFont fontWithName:@"Helvetica" size:12] ?: [UIFont systemFontOfSize:12]);
   return (__bridge CTFont *)value;
 }
 
@@ -339,7 +340,7 @@ void FontFaceGlyphBoundsCache ::returnToGlobalPool(ArrayRef<FontFaceGlyphBoundsC
 
 // NOTE: We use the following details of the transformation that Core Text applies to the emoji font
 // glyph bounds only for transforming the bounds back into 16-bit integer coordinates (in order to
-// save memory without loosing accuracy). Should these details change in the future,
+// save memory without losing accuracy). Should these details change in the future,
 // FontFaceGlyphBoundsCache::boundingRect will automatically fall back to Float32 bounds.
 
 static CGFloat appleColorEmojiTrackValue(bool isAppleColorEmojiUI, CGFloat fontSize)
@@ -369,8 +370,6 @@ static CGFloat appleColorEmojiTrackValue(bool isAppleColorEmojiUI, CGFloat fontS
                                       {96, 64},
                                       {160, 70}};
 
-  static_assert(uiTable[arrayLength(nonUITable) - 1].fontSize <= 255);
-  static_assert(uiTable[arrayLength(uiTable) - 1].fontSize <= 255);
   const UInt8 u8FontSize = fontSize >= 255 ? 255 : static_cast<UInt8>(fontSize);
 
   const Entry *const table = isAppleColorEmojiUI ? uiTable : nonUITable;
@@ -523,6 +522,7 @@ Rect<CGFloat> FontFaceGlyphBoundsCache::boundingRect(const CGFloat fontSize,
   Int newGlyphCount = 0;
 
   STU_DEBUG_ASSERT(!isAppleColorEmoji_ || fontSize == pool_.fontFace.appleColorEmojiSize);
+  // Other faces share cached bounds in font units across sizes, even after switching to floats.
   CGFloat pointsPerUnit = isAppleColorEmoji_ ? pointsPerUnit_ : fontSize / unitsPerEM_;
 
   Rect<CGFloat> rect = Rect<CGFloat>::infinitelyEmpty();
@@ -629,8 +629,6 @@ Rect<CGFloat> FontFaceGlyphBoundsCache::boundingRect(const CGFloat fontSize,
           STU_DEBUG_ASSERT(pointsPerUnit_ == 1 && scaledIntBoundsOffset_ == Point<CGFloat>{});
           pointsPerUnit = 1;
           bounds = newBounds[k];
-        } else {
-          STU_DEBUG_ASSERT(pointsPerUnit == pointsPerUnit_);
         }
       }
       // !usesIntBounds_

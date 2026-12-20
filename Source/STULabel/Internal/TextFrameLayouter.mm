@@ -77,76 +77,70 @@ auto TextFrameLayouter::InitData::create(const ShapedString &shapedString,
 
   STU_DEBUG_ASSERT(0 <= stringRange.start && stringRange.start <= stringRange.end && stringRange.end <= stringLength);
 
-  const ShapedString::Paragraph *stringParasBegin;
-  if (STU_UNLIKELY(stringRange.start == stringLength)) {
-    stringParasBegin = sas.paragraphs.end();
-  } else {
-    stringParasBegin = sas.paragraphs.begin();
-    while (stringParasBegin->stringRange.end <= stringRange.start) {
-      ++stringParasBegin;
+  const bool isFullString = stringRange.start == 0 && stringRange.end == stringLength;
+  auto stringParas = sas.paragraphs;
+  TextStyleSpan styles = sas.textStyles;
+  if (STU_UNLIKELY(stringRange.isEmpty())) {
+    stringParas = {};
+    // An empty span at the first style also has a zero offset to its predecessor.
+    styles.terminatorStyle = styles.firstStyle;
+  } else if (!isFullString) {
+    auto *begin = stringParas.begin();
+    while (begin->stringRange.end <= stringRange.start) {
+      ++begin;
+    }
+    auto *end = stringParas.end();
+    if (stringRange.end < stringLength) {
+      end = begin;
+      while (end->stringRange.end < stringRange.end) {
+        ++end;
+      }
+      ++end;
+    }
+    stringParas = {begin, end, unchecked};
+
+    // A style can span paragraph boundaries. The offset then points to the next style.
+    const auto styleAt = [&](const ShapedString::Paragraph &para) {
+      return reinterpret_cast<const TextStyle *>(sas.textStyles.dataBegin() + para.textStylesOffset);
+    };
+    styles.firstStyle = &styleAt(*begin)->styleForStringIndex(stringRange.start);
+    if (stringRange.end < stringLength) {
+      const auto *limit = end < sas.paragraphs.end() ? styleAt(*end) : styles.terminatorStyle;
+      styles.terminatorStyle = &limit->styleForStringIndex(stringRange.end - 1).next();
     }
   }
-  const ShapedString::Paragraph *stringParasEnd;
-  if (STU_UNLIKELY(stringRange.end == stringLength)) {
-    stringParasEnd = sas.paragraphs.end();
-  } else {
-    stringParasEnd = stringParasBegin;
-    while (stringParasEnd->stringRange.end < stringRange.end) {
-      ++stringParasEnd;
-    }
-    ++stringParasEnd;
-  }
-  const ArrayRef<const ShapedString::Paragraph> stringParas{stringParasBegin, stringParasEnd, unchecked};
   TempArray<TextFrameParagraph> paras{uninitialized, Count{stringParas.count()}};
   {
     Int32 i = 0;
     for (TextFrameParagraph &para : paras) {
       const ShapedString::Paragraph &p = stringParas[i];
       new (&para) TextFrameParagraph{
-          {.alignment = paragraphAlignment(p.alignment, p.baseWritingDirection, defaultTextAlignment),
+          {.paragraphIndex = i,
            .rangeInOriginalString = p.stringRange,
            .excisedRangeInOriginalString = {p.stringRange.end, p.stringRange.end},
-           .paragraphIndex = i,
-           .paragraphTerminatorInOriginalStringLength = narrow_cast<UInt8>(p.terminatorStringLength),
+           .alignment = paragraphAlignment(p.alignment, p.baseWritingDirection, defaultTextAlignment),
            .baseWritingDirection = p.baseWritingDirection,
+           .paragraphTerminatorInOriginalStringLength = narrow_cast<UInt8>(p.terminatorStringLength),
            .isIndented = p.isIndented}};
       ++i;
     }
   }
 
   if (!paras.isEmpty()) {
-    paras[0].rangeInOriginalString.start = stringRange.start;
-    paras[$ - 1].rangeInOriginalString.end = stringRange.end;
-    paras[$ - 1].paragraphTerminatorInOriginalStringLength = narrow_cast<UInt8>(
-        max(0, stringRange.end - (stringParas[$ - 1].stringRange.end - stringParas[$ - 1].terminatorStringLength)));
-    paras[$ - 1].isLastParagraph = true;
-  }
+    STUTextFrameParagraph &last = paras[$ - 1];
+    last.isLastParagraph = true;
+    if (!isFullString) {
+      const Int32 terminatorStart = last.rangeInOriginalString.end - last.paragraphTerminatorInOriginalStringLength;
+      last.rangeInOriginalString.end = stringRange.end;
+      last.excisedRangeInOriginalString = {stringRange.end, stringRange.end};
+      last.paragraphTerminatorInOriginalStringLength = narrow_cast<UInt8>(max(0, stringRange.end - terminatorStart));
 
-  TextStyleSpan styles;
-  const bool isFullString = stringRange.start == 0 && stringRange.end == stringLength;
-  if (isFullString) {
-    styles = sas.textStyles;
-  } else {
-    const ShapedString::Paragraph &firstPara = stringParas[0];
-    styles.firstStyle = reinterpret_cast<const TextStyle *>(sas.textStyles.dataBegin() + firstPara.textStylesOffset);
-    STU_DEBUG_ASSERT(styles.firstStyle->stringIndex() <= stringRange.start);
-    if (stringRange.start > firstPara.stringRange.start) {
-      styles.firstStyle = &styles.firstStyle->styleForStringIndex(stringRange.start);
-    }
-
-    if (stringParas.end() < sas.paragraphs.end()) {
-      styles.terminatorStyle =
-          reinterpret_cast<const TextStyle *>(sas.textStyles.dataBegin() + stringParas.end()->textStylesOffset);
-    } else {
-      styles.terminatorStyle = sas.textStyles.terminatorStyle;
-    }
-    STU_DEBUG_ASSERT(styles.terminatorStyle->stringIndex() >= stringRange.end);
-    if (stringRange.end < styles.terminatorStyle->stringIndex()) {
-      do
-        styles.terminatorStyle = &styles.terminatorStyle->previous();
-      while (stringRange.end < styles.terminatorStyle->stringIndex());
-      if (stringRange.end > styles.terminatorStyle->stringIndex()) {
-        styles.terminatorStyle = &styles.terminatorStyle->next();
+      // A UTF-16 slice can start between the CR and LF of a paragraph terminator.
+      STUTextFrameParagraph &first = paras[0];
+      first.rangeInOriginalString.start = stringRange.start;
+      if (first.paragraphTerminatorInOriginalStringLength == 2 &&
+          first.rangeInOriginalString.end == stringRange.start + 1) {
+        first.paragraphTerminatorInOriginalStringLength = 1;
       }
     }
   }

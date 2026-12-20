@@ -15,6 +15,11 @@ struct TextLineSpan {
   UInt32 lineIndex : 31;
   bool isRightEndOfLine : 1;
   UInt32 rangeIndex : 31;
+
+  Range<Float64> extendedX(Range<Float64> commonBounds) const {
+    return {isLeftEndOfLine ? commonBounds.start : x.start,
+            isRightEndOfLine ? commonBounds.end : x.end};
+  }
 };
 
 struct HorizontalInsets {
@@ -35,8 +40,8 @@ struct HorizontalInsets {
   {}
 };
 
-/// Spans that overlap after the edge insets have been applied are fused (and are assigned the
-/// the rangeIndex of the left-most overlapping span).
+/// Spans that overlap after the edge insets have been applied are fused and assigned
+/// the rangeIndex of the leftmost overlapping span.
 /// The function returns the new span count (which is less than or equal to the old count).
 STU_WARN_UNUSED_RESULT
 Int adjustTextLineSpansByHorizontalInsetsAndReturnNewCount(ArrayRef<TextLineSpan>,
@@ -49,6 +54,8 @@ void adjustTextLineSpansByHorizontalInsets(TempVector<TextLineSpan>& vector,
   const Int n = adjustTextLineSpansByHorizontalInsetsAndReturnNewCount(vector, insets);
   vector.removeLast(vector.count() - n);
 }
+
+Range<Float64> commonHorizontalTextLineBounds(ArrayRef<const TextLineSpan> spans);
 
 void extendTextLinesToCommonHorizontalBounds(ArrayRef<TextLineSpan> spans);
 

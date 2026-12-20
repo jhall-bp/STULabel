@@ -53,13 +53,12 @@ public:
       using F = Conditional<std::is_function_v<C>, C*, C>;
       if constexpr (!isPointer<F>) {
         callable_ = const_cast<void*>(implicit_cast<const void*>(&callable));
-        forwarder_ = &Base::template call<F>;
+        forwarder_ = &Base::template call<Callable>;
       } else { // callable is a function pointer
         callable_ = const_cast<void*>(reinterpret_cast<const void*>(callable));
         forwarder_ = callable ? &Base::template call<F> : Base::nullFunctionCall;
       }
     }
-    STU_ASSUME(callable_ != nullptr);
   }
 
   STU_CONSTEXPR_T Optional(const Optional&) noexcept = default;

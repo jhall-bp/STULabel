@@ -34,7 +34,9 @@ using FontFace = FontFaceGlyphBoundsCache::FontFace;
     XCTAssert(r1 == stu_label::Rect<CGFloat>{});
     return r1;
   }
-  const CGFloat eps = cache.usesIntBounds() ? epsilon<CGFloat> * (isSame<CGFloat, Float32> ? 2 : 1) : epsilon<Float32>;
+  // Catalyst emoji offsets can use the full two-epsilon allowance in Font.mm.
+  const bool needsTwoEpsilons = isSame<CGFloat, Float32> || (TARGET_OS_MACCATALYST && cache.fontFace().isAppleColorEmoji);
+  const CGFloat eps = cache.usesIntBounds() ? epsilon<CGFloat> * (needsTwoEpsilons ? 2 : 1) : epsilon<Float32>;
   XCTAssertEqualWithAccuracy(r1.x.start, r2.x.start, eps * abs(r2.x.start), @"font: %@ glyph: %i", font, glyph);
   XCTAssertEqualWithAccuracy(r1.y.start, r2.y.start, eps * abs(r2.y.start), @"font: %@ glyph: %i", font, glyph);
   XCTAssertEqualWithAccuracy(
@@ -96,6 +98,48 @@ using FontFace = FontFaceGlyphBoundsCache::FontFace;
   }
 }
 
+- (void)testRunFontsMatchCoreTextAttributes
+{
+  UIFont *const base = [UIFont fontWithName:@"HelveticaNeue" size:18];
+  auto *const text = [[NSMutableAttributedString alloc] initWithString:@"abc אבג العربية हिन्दी 是 👩🏽‍🚀"
+                                                            attributes:@{NSFontAttributeName : base}];
+  CGAffineTransform matrix = CGAffineTransformMake(1.2, 0, 0.3, 1, 0, 0);
+  CTFontRef const transformed = CTFontCreateCopyWithAttributes((__bridge CTFontRef)base, 18, &matrix, nullptr);
+  [text appendAttributedString:[[NSAttributedString alloc] initWithString:@"xyz"
+                                                               attributes:@{NSFontAttributeName : (__bridge id)transformed}]];
+  CFRelease(transformed);
+  auto *const attachment = [[STUTextAttachment alloc] initWithWidth:20
+                                                            ascent:10
+                                                           descent:2
+                                                           leading:0
+                                                       imageBounds:CGRectZero
+                                                         colorInfo:STUTextAttachmentColorInfo{}
+                                              stringRepresentation:nil];
+  [text appendAttributedString:[NSAttributedString stu_newWithSTUAttachment:attachment]];
+
+  CTLineRef const line = CTLineCreateWithAttributedString((__bridge CFAttributedStringRef)text);
+  bool sawFallback = false, sawTransform = false, sawAttachment = false, sawRTL = false;
+  for (CTRun *const run : glyphRuns(line)) {
+    GlyphRunRef ref{run};
+    CTFont *const font = ref.font();
+    CFDictionaryRef const attributes = CTRunGetAttributes(run);
+    auto *const expected = static_cast<CTFont *>(CFDictionaryGetValue(attributes, kCTFontAttributeName));
+    XCTAssertEqual(font, expected);
+    XCTAssertEqual(ref.font(), expected);
+    sawAttachment |= CFDictionaryContainsKey(attributes, kCTRunDelegateAttributeName);
+    sawRTL |= ref.isRightToLeft();
+    if (expected) {
+      sawTransform |= !CGAffineTransformIsIdentity(CTFontGetMatrix(expected));
+      sawFallback |= ![((__bridge UIFont *)expected).familyName isEqualToString:base.familyName];
+    }
+  }
+  CFRelease(line);
+  XCTAssertTrue(sawFallback);
+  XCTAssertTrue(sawTransform);
+  XCTAssertTrue(sawAttachment);
+  XCTAssertTrue(sawRTL);
+}
+
 - (void)testEmojiGlyphBoundWithFont:(UIFont *)font
 {
   NSAttributedString *const string = [[NSAttributedString alloc] initWithString:@"😎"
@@ -111,7 +155,12 @@ using FontFace = FontFaceGlyphBoundsCache::FontFace;
   FontFaceGlyphBoundsCache::exchange(InOut(cache), runFont, FontFace{runFont, runFontSize});
 
   [self checkGlyphBoundsWithFont:(__bridge UIFont *)runFont glyph:glyph cache:*cache];
+  XCTAssertEqual(cache->fontFace().appleColorEmojiSize, runFontSize);
+#if !TARGET_OS_MACCATALYST
+  // Catalyst uses different emoji metrics. The cache falls back to floats for many sizes.
   XCTAssert(cache->usesIntBounds());
+#endif
+  CFRelease(line);
 }
 
 - (void)testEmojiBounds
@@ -226,7 +275,7 @@ using FontFace = FontFaceGlyphBoundsCache::FontFace;
   }
   {
     const CGAffineTransform matrix = CGAffineTransformMake(1, 0, -0.249f, 1, 0, 0);
-    UIFont *font = (__bridge UIFont *)CTFontCreateWithName((__bridge CFStringRef) @"HelveticaNeue", 17, &matrix);
+    UIFont *font = (__bridge_transfer UIFont *)CTFontCreateWithName(CFSTR("HelveticaNeue"), 17, &matrix);
     auto cache = getFreshCache(font);
     [self checkBoundingRectWithFont:font randomGlyphCount:100000 cache:*cache maxRelativeError:0];
   }
@@ -294,6 +343,8 @@ using FontFace = FontFaceGlyphBoundsCache::FontFace;
   ThreadLocalArenaAllocator::InitialBuffer<2048> buffer;
   ThreadLocalArenaAllocator alloc{Ref{buffer}};
 
+  // Helvetica Neue shares the same font face with the larger size used to prime the cache.
+  [self testFallbackToFloatBoundsWithFont:[UIFont fontWithName:@"HelveticaNeue" size:17] string:@"Testextt"];
   [self testFallbackToFloatBoundsWithFont:[UIFont systemFontOfSize:17] string:@"Testextt"];
   [self testFallbackToFloatBoundsWithFont:[UIFont systemFontOfSize:17] string:@"😀😁😂😎😁😍😎😎"];
 }
@@ -319,7 +370,7 @@ using FontFace = FontFaceGlyphBoundsCache::FontFace;
   ];
 
   std::minstd_rand rng{123};
-  std::uniform_int_distribution<UInt> dist{0u, fonts.count - 1u};
+  std::uniform_int_distribution<stu::UInt> dist{0u, fonts.count - 1u};
 
   for (int i = 0; i < 1000; ++i) {
     LocalGlyphBoundsCache localCache;

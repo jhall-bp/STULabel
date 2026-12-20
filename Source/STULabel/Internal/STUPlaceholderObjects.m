@@ -2,9 +2,7 @@
 
 #import "STUPlaceholderObjects.h"
 
-#import "STULabel/STUShapedString.h"
-
-// We use forward declarations here to avoid importing the corresponding implementation headers.
+// Forward-declare the factory to avoid importing its C++ implementation header.
 
 STU_EXTERN_C_BEGIN
 
@@ -12,20 +10,6 @@ STUShapedString *__nullable STUShapedStringCreate(STUShapedString *__nullable su
                                                   NSAttributedString *__nonnull,
                                                   STUWritingDirection,
                                                   const STUCancellationFlag *) NS_RETURNS_RETAINED;
-
-STUTextFrame *__nonnull STUTextFrameCreateWithShapedString(__nullable Class cls,
-                                                           STUShapedString *__nonnull shapedString,
-                                                           CGSize size,
-                                                           CGFloat displayScale,
-                                                           STUTextFrameOptions *__nullable options) NS_RETURNS_RETAINED;
-
-STUTextFrame *__nullable STUTextFrameCreateWithShapedStringRange(__nullable Class cls,
-                                                                STUShapedString *__nonnull shapedString,
-                                                                NSRange stringRange,
-                                                                CGSize size,
-                                                                CGFloat displayScale,
-                                                                STUTextFrameOptions *__nullable options,
-                                                                const STUCancellationFlag *) NS_RETURNS_RETAINED;
 
 STU_EXTERN_C_END
 
@@ -49,29 +33,6 @@ STU_DISABLE_CLANG_WARNING("-Wobjc-designated-initializers")
                                       cancellationFlag:(nullable const STUCancellationFlag *)cancellationFlag
 {
   return (id)STUShapedStringCreate(nil, attributedString, baseWritingDirection, cancellationFlag);
-}
-
-@end
-
-@implementation STUUninitializedTextFrame
-
-- (nonnull STUTextFrame *)initWithShapedString:(nonnull STUShapedString *)shapedString
-                                          size:(CGSize)size
-                                  displayScale:(CGFloat)displayScale
-                                       options:(STUTextFrameOptions *__nullable)options
-{
-  return (id)STUTextFrameCreateWithShapedString(nil, shapedString, size, displayScale, options);
-}
-
-- (nullable STUTextFrame *)initWithShapedString:(nonnull STUShapedString *)shapedString
-                                    stringRange:(NSRange)stringRange
-                                           size:(CGSize)size
-                                   displayScale:(CGFloat)displayScale
-                                        options:(STUTextFrameOptions *__nullable)options
-                               cancellationFlag:(nullable const STUCancellationFlag *)cancellationFlag
-{
-  return (id)STUTextFrameCreateWithShapedStringRange(
-      nil, shapedString, stringRange, size, displayScale, options, cancellationFlag);
 }
 
 @end

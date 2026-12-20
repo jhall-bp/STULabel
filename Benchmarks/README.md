@@ -1,5 +1,11 @@
 # Release text layout measurements
 
+For the December 2026 library review, start with the [regression follow-up](2026-12-13-regression-follow-up.md)
+and [follow-up samples](2026-12-13-regression-follow-up.json). See also the original [per-change measurements](2026-12-13-library-review.md)
+and [raw samples](2026-12-13-library-review.json). Run `ReviewBenchmarks/libraryChanges()`
+alone in a fresh Release test process for the targeted comparison. The report describes the
+baseline, run order, test plan and additional rendering checks.
+
 Run `just benchmark 'TextFrameLayoutBenchmarks/preshapedMultilingualLayout()'` from the
 package root. The recipe selects Release and enables the benchmark in the test process.
 In Xcode, select the [package test simulator](../README.md#running-the-tests),

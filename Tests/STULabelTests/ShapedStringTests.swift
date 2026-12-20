@@ -52,6 +52,54 @@ struct ShapedStringTests {
   }
 
   @MainActor
+  @Test(arguments: [STULastLineTruncationMode.end, .clip])
+  func scalingPreservesCharactersThatFitBeforeAForcedBreak(_ mode: STULastLineTruncationMode) {
+    let font = UIFont.monospacedSystemFont(ofSize: 18, weight: .regular)
+    let options = STUTextFrameOptions {
+      $0.maximumNumberOfLines = 1
+      $0.minimumTextScaleFactor = 0.5
+      $0.lastLineTruncationMode = mode
+    }
+    func frame(_ text: String, width: CGFloat) -> STUTextFrame {
+      STUTextFrame(
+        STUShapedString(NSAttributedString(string: text, attributes: [.font: font])),
+        size: CGSize(width: width, height: 100), displayScale: 2, options: options)
+    }
+    let visible = mode == .clip ? "AAAA" : "AAAA…"
+    let naturalWidth = frame(visible, width: 200).lines[0].width
+    for fraction in [CGFloat(0.70), 0.799, 0.81, 0.9, 0.99] {
+      let width = naturalWidth * fraction
+      let forced = frame("AAAA\nB", width: width)
+      let reference = frame(visible, width: width)
+      #expect(reference.truncatedAttributedString.string == visible)
+      #expect(forced.truncatedAttributedString.string.prefix(while: { !$0.isNewline }) == visible)
+      #expect(forced.textScaleFactor == reference.textScaleFactor)
+      #expect(forced.lines[0].width <= width + 0.001)
+    }
+  }
+
+  @MainActor
+  @Test
+  func scalingWithALineLimitDoesNotDependOnExcessHeight() {
+    let text = String(repeating: "Read my article. ", count: 5)
+    let font = UIFont.monospacedSystemFont(ofSize: 18, weight: .regular)
+    let shaped = STUShapedString(NSAttributedString(string: text, attributes: [.font: font]))
+    let options = STUTextFrameOptions {
+      $0.maximumNumberOfLines = 3
+      $0.minimumTextScaleFactor = 0.5
+    }
+    func frame(height: CGFloat) -> STUTextFrame {
+      STUTextFrame(shaped, size: CGSize(width: 210, height: height), displayScale: 2, options: options)
+    }
+    let measured = frame(height: 120)
+    let unbounded = frame(height: .greatestFiniteMagnitude)
+    #expect(measured.lines.count == 3)
+    #expect(unbounded.truncatedAttributedString.string == text)
+    #expect(unbounded.textScaleFactor == measured.textScaleFactor)
+    #expect(unbounded.lines.map(\.rangeInOriginalString) == measured.lines.map(\.rangeInOriginalString))
+  }
+
+  @MainActor
   @Test
   func scalingSoftWrappedParagraphsFitsBeforeTruncating() {
     let text = "AAAA AAAA\nAAAA AAAA"
@@ -93,19 +141,20 @@ struct ShapedStringTests {
   }
 
   @MainActor
-  @Test
-  func discardedTruncationTokenDoesNotIncreaseLineStringRange() throws {
+  @Test(arguments: ["A", "A   ", "A\r\n"])
+  func discardedTruncationTokenDoesNotIncreaseLineStringRange(_ text: String) throws {
     let frame = STUTextFrame(
-      STUShapedString(NSAttributedString(string: "A", attributes: [.font: UIFont.systemFont(ofSize: 18)]),
+      STUShapedString(NSAttributedString(string: text, attributes: [.font: UIFont.systemFont(ofSize: 18)]),
                       defaultBaseWritingDirection: .leftToRight),
       size: CGSize(width: 1, height: 100), displayScale: 0,
       options: STUTextFrameOptions { builder in
         builder.maximumNumberOfLines = 1
         builder.truncationToken = NSAttributedString(string: "LONG TOKEN")
       })
-    #expect(frame.truncatedAttributedString.string == "A")
+    #expect(frame.truncatedAttributedString.string == text)
     let line = try #require(frame.lines.first)
     #expect(line.rangeInTruncatedString == NSRange(location: 0, length: 1))
+    #expect(line.trailingWhitespaceInTruncatedStringUTF16Length == text.utf16.count - 1)
   }
 
   @MainActor

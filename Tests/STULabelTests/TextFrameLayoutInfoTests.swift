@@ -6,6 +6,52 @@ import Testing
 
 @MainActor
 struct TextFrameLayoutInfoTests {
+  @Test
+  func cancelledInitializationLeavesOtherFramesIntact() throws {
+    let text = NSAttributedString(string: "first second", attributes: [.font: UIFont.systemFont(ofSize: 18)])
+    let shaped = STUShapedString(text, defaultBaseWritingDirection: .leftToRight)
+    let size = CGSize(width: 200, height: 50)
+    var flag = STUCancellationFlag()
+    let first = try #require(STUTextFrame(shaped, stringRange: NSRange(0..<5), size: size,
+                                          displayScale: 2, cancellationFlag: &flag))
+    STUCancellationFlagSetCancelled(&flag)
+    let cancelled = STUTextFrame(shaped, size: size, displayScale: 2, cancellationFlag: &flag)
+    #expect(cancelled == nil)
+
+    let second = STUTextFrame(shaped, stringRange: NSRange(6..<12), size: size, displayScale: 2)
+    #expect(first !== second)
+    #expect(first.truncatedAttributedString.string == "first")
+    #expect(second.truncatedAttributedString.string == "second")
+  }
+
+  @Test
+  func pathRectangularityAccountsForPartialAndSeparatedSpans() throws {
+    func frame(_ s: String) -> STUTextFrame {
+      let text = NSAttributedString(string: s, attributes: [.font: UIFont.systemFont(ofSize: 18)])
+      let shaped = STUShapedString(text, defaultBaseWritingDirection: .leftToRight)
+      return STUTextFrame(shaped, size: CGSize(width: 320, height: 200), displayScale: 2)
+    }
+    for (s, end) in [("A\nSecond sentence", 8), ("abc אבג def", 5)] {
+      let f = frame(s)
+      let selected = f.range(forRangeInOriginalString: NSRange(0..<end))
+      let rects = f.rects(for: selected, frameOrigin: .zero)
+      try #require(rects.rectCount == 2)
+      let first = rects.rect(at: 0)
+      let second = rects.rect(at: 1)
+      let outside = CGPoint(x: (first.maxX + second.maxX) / 2, y: first.midY)
+      let gap = CGPoint(x: (first.maxX + second.minX) / 2, y: first.midY)
+      let point = rects.textLineRange.length == 1 ? gap : outside
+      let path = rects.createPath(with: .zero, cornerRadius: 0, extendTextLinesToCommonHorizontalBounds: true,
+                                  fillTextLineGaps: true, transform: nil)
+      #expect(rects.bounds.contains(point))
+      #expect(!path.contains(point))
+      #expect(!rects.pathWithTextLinesExtendedToCommonHorizontalBoundsAndFilledTextLineGapsIsRectangular,
+              "Unexpected rectangle for \(s)")
+      let all = f.rects(for: f.indices, frameOrigin: .zero)
+      #expect(all.pathWithTextLinesExtendedToCommonHorizontalBoundsAndFilledTextLineGapsIsRectangular)
+    }
+  }
+
   private func expectEqual(
     _ actual: CGFloat, _ expected: CGFloat, accuracyInULP: CGFloat,
     sourceLocation: SourceLocation = #_sourceLocation
@@ -334,6 +380,58 @@ struct TextFrameLayoutInfoTests {
   }
 
   @Test
+  func emptySubrangesPreserveTheirOriginalPosition() {
+    let text = NSAttributedString(
+      string: "Ab\nCd", attributes: [.font: UIFont.systemFont(ofSize: 18)])
+    let shaped = STUShapedString(text)
+    let size = CGSize(width: 200, height: 90)
+    let options = STUTextFrameOptions { $0.minimumTextScaleFactor = 0.5 }
+    for location in 0...text.length {
+      let range = NSRange(location: location, length: 0)
+      let frame = STUTextFrame(
+        shaped, stringRange: range, size: size, displayScale: 2, options: options)
+      #expect(frame.rangeInOriginalString == range)
+      #expect(frame.originalAttributedString == text)
+      #expect(frame.truncatedAttributedString.length == 0)
+      #expect(frame.lines.isEmpty)
+      #expect(frame.paragraphs.isEmpty)
+      #expect(frame.indices.isEmpty)
+      #expect(frame.rangeInOriginalString(for: frame.indices) == range)
+      #expect(frame.size == size)
+    }
+  }
+
+  @Test
+  func subrangeStartingInAStyleFromThePreviousParagraph() {
+    let text = NSMutableAttributedString(
+      string: "Ab\nCdef", attributes: [.font: UIFont.systemFont(ofSize: 18)])
+    text.addAttribute(.foregroundColor, value: UIColor.red, range: NSRange(5..<7))
+    let shaped = STUShapedString(text)
+    let size = CGSize(width: 200, height: 90)
+    for range in [NSRange(3..<5), NSRange(4..<7), NSRange(3..<7)] {
+      let frame = STUTextFrame(shaped, stringRange: range, size: size, displayScale: 2)
+      #expect(frame.truncatedAttributedString == text.attributedSubstring(from: range))
+      #expect(frame.lines.count == 1)
+      #expect(
+        frame.paragraphs.first?.excisedRangeInOriginalString
+          == NSRange(location: range.upperBound, length: 0))
+      #expect(frame.rangeInOriginalString(for: frame.indices) == range)
+      #expect(!frame.imageBounds(frameOrigin: .zero).isEmpty)
+    }
+  }
+
+  @Test
+  func subrangeStartingBetweenCRAndLF() {
+    let shaped = STUShapedString(
+      NSAttributedString(string: "B\r\nCd", attributes: [.font: UIFont.systemFont(ofSize: 18)]))
+    let frame = STUTextFrame(
+      shaped, stringRange: NSRange(2..<3), size: CGSize(width: 26, height: 21), displayScale: 2)
+    #expect(frame.truncatedAttributedString.string == "\n")
+    #expect(frame.paragraphs.first?.paragraphTerminatorInOriginalStringUTF16Length == 1)
+    #expect(frame.rangeInOriginalString(for: frame.indices) == NSRange(2..<3))
+  }
+
+  @Test
   func `Empty text frame`() {
     let tf = STUTextFrame(
       STUShapedString.empty(withDefaultBaseWritingDirection: .leftToRight),
@@ -522,6 +620,22 @@ struct TextFrameLayoutInfoTests {
 
       assertLayoutInfoConsistency(tf)
     })()
+  }
+
+  @Test
+  func hitTestingEmptyLinesWithDifferentIndents() {
+    let style = NSMutableParagraphStyle()
+    style.firstLineHeadIndent = 20
+    let string = NSMutableAttributedString(string: "\n\n")
+    string.addAttribute(.paragraphStyle, value: style, range: NSRange(location: 1, length: 1))
+    let frame = STUTextFrame(
+      STUShapedString(string), size: CGSize(width: 100, height: 100), displayScale: 2)
+    #expect(frame.layoutBounds.width == 20)
+    #expect(frame.lines.allSatisfy { $0.width == 0 })
+    let hit = frame.rangeOfGraphemeCluster(
+      closestTo: CGPoint(x: 40, y: 20), ignoringTrailingWhitespace: true, frameOrigin: .zero)
+    #expect(hit.range == frame.indices.lowerBound..<frame.indices.lowerBound)
+    #expect(hit.bounds == .zero)
   }
 
   @Test

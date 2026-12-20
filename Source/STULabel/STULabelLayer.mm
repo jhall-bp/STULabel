@@ -240,10 +240,15 @@ public:
     STU_CHECK(traitCollection != nil);
     if ([traitCollection_ isEqual:traitCollection])
       return;
-    // Existing plain text keeps its effective font until the owner opts into scaling or assigns
-    // new content. Preserve that font before resetting the resolver for the new environment.
-    if (string_ && !fontIsExplicit_ && !font_ && defaultFont_) {
-      font_ = defaultFont_;
+    if (!fontIsExplicit_) {
+      if (stringIsEmpty_) {
+        // No existing text needs the old default, even if its attributes are cached.
+        font_ = nil;
+        cachedAttributesDictionary_ = nil;
+      } else if (string_ && !font_) {
+        // Keep the effective font of existing plain text until scaling or replacement.
+        font_ = defaultFont().unretained;
+      }
     }
     traitCollection_ = [traitCollection copy];
     defaultFont_ = nil;
@@ -296,35 +301,45 @@ public:
   }
 
 private:
-  bool shouldDisplayAsync(NSObject<STULabelLayerDelegate> *delegate, bool proposedValue)
+  // A preceding callback can replace the delegate and its cached implementations.
+  // Resolve the receiver separately for each notification.
+  bool shouldDisplayAsync(bool proposedValue)
   {
-    if (delegate && shouldDisplayAsyncMethod_) {
-      return shouldDisplayAsyncMethod_(
-          delegate, @selector(labelLayer:shouldDisplayAsynchronouslyWithProposedValue:), self, proposedValue);
+    if (shouldDisplayAsyncMethod_) {
+      if (auto *const delegate = labelLayerDelegate_) {
+        return shouldDisplayAsyncMethod_(
+            delegate, @selector(labelLayer:shouldDisplayAsynchronouslyWithProposedValue:), self, proposedValue);
+      }
     }
     return proposedValue;
   }
 
-  void didDisplayText(NSObject<STULabelLayerDelegate> *delegate)
+  void didDisplayText()
   {
-    if (!delegate || !didDisplayTextMethod_)
+    if (!didDisplayTextMethod_)
       return;
-    didDisplayTextMethod_(
-        delegate, @selector(labelLayer:didDisplayTextWithFlags:inRect:), self, textFrameInfo_.flags, contentBounds());
+    if (auto *const delegate = labelLayerDelegate_) {
+      didDisplayTextMethod_(
+          delegate, @selector(labelLayer:didDisplayTextWithFlags:inRect:), self, textFrameInfo_.flags, contentBounds());
+    }
   }
 
-  void didMoveDisplayedText(NSObject<STULabelLayerDelegate> *delegate)
+  void didMoveDisplayedText()
   {
-    if (!delegate || !didMoveDisplayedTextMethod_)
+    if (!didMoveDisplayedTextMethod_)
       return;
-    didMoveDisplayedTextMethod_(delegate, @selector(labelLayer:didMoveDisplayedTextToRect:), self, contentBounds());
+    if (auto *const delegate = labelLayerDelegate_) {
+      didMoveDisplayedTextMethod_(delegate, @selector(labelLayer:didMoveDisplayedTextToRect:), self, contentBounds());
+    }
   }
 
-  void textLayoutWasInvalidated(NSObject<STULabelLayerDelegate> *delegate)
+  void textLayoutWasInvalidated()
   {
-    if (!delegate || !textLayoutWasInvalidatedMethod_)
+    if (!textLayoutWasInvalidatedMethod_)
       return;
-    textLayoutWasInvalidatedMethod_(delegate, @selector(labelLayerTextLayoutWasInvalidated:), self);
+    if (auto *const delegate = labelLayerDelegate_) {
+      textLayoutWasInvalidatedMethod_(delegate, @selector(labelLayerTextLayoutWasInvalidated:), self);
+    }
   }
 
 private:
@@ -506,6 +521,8 @@ public:
   }
   void setTextColor(UIColor *__unsafe_unretained textColor)
   {
+    if (!textColor)
+      textColor = defaultTextColor().unretained;
     if (textColor == textColor_)
       return;
     textColor_ = textColor;
@@ -559,7 +576,8 @@ public:
 private:
   void setAttributedText(NSAttributedString *__unsafe_unretained attributedString, bool fontIsExplicit)
   {
-    if (attributedString == attributedString_ && (attributedString || stringIsEmpty_))
+    // The same immutable input can replace edits that have not yet been materialized.
+    if (attributedString == attributedString_ && (attributedString || stringIsEmpty_) && !invalidatedStringAttributes_)
       return;
     attributedString_ = [attributedString copy];
     stringIsEmpty_ = attributedString_ == nil || attributedString_.length == 0;
@@ -659,41 +677,27 @@ private:
       cachedAttributesDictionary_ = [attributedString_ attributesAtIndex:0 effectiveRange:nullptr];
     } else if (!stringIsEmpty_) {
       NSMutableAttributedString *const attributedString = [attributedString_ mutableCopy];
-      [attributedString
-          enumerateAttributesInRange:NSRange{0, attributedString_.length}
-                             options:NSAttributedStringEnumerationLongestEffectiveRangeNotRequired
-                          usingBlock:^(NSDictionary<NSAttributedStringKey, id> *const __unsafe_unretained attributes,
-                                       NSRange range,
-                                       BOOL *) {
-                            if (invalidatedAttributes & InvalidatedStringAttributes::font) {
-                              [attributedString addAttribute:NSFontAttributeName value:font_ range:range];
-                            }
-                            if (invalidatedAttributes & InvalidatedStringAttributes::textColor) {
-                              if (textColor_) {
-                                [attributedString addAttribute:NSForegroundColorAttributeName
-                                                         value:textColor_
-                                                         range:range];
-                              } else {
-                                [attributedString removeAttribute:NSForegroundColorAttributeName range:range];
-                              }
-                            }
-                            if (invalidatedAttributes & InvalidatedStringAttributes::textAlignment) {
-                              NSParagraphStyle *const style = [attributes objectForKey:NSParagraphStyleAttributeName];
-                              if (style) {
-                                if (style.alignment != textAlignment) {
-                                  NSMutableParagraphStyle *const mutableStyle = [style mutableCopy];
-                                  mutableStyle.alignment = textAlignment;
-                                  [attributedString addAttribute:NSParagraphStyleAttributeName
-                                                           value:mutableStyle
-                                                           range:range];
-                                }
-                              } else if (defaultParaStyle) {
-                                [attributedString addAttribute:NSParagraphStyleAttributeName
-                                                         value:defaultParaStyle
-                                                         range:range];
-                              }
-                            }
-                          }];
+      const NSRange fullRange{0, attributedString.length};
+      if (invalidatedAttributes & InvalidatedStringAttributes::font) {
+        [attributedString addAttribute:NSFontAttributeName value:font_ range:fullRange];
+      }
+      if (invalidatedAttributes & InvalidatedStringAttributes::textColor) {
+        [attributedString addAttribute:NSForegroundColorAttributeName value:textColor_ range:fullRange];
+      }
+      if (invalidatedAttributes & InvalidatedStringAttributes::textAlignment) {
+        [attributedString_ enumerateAttribute:NSParagraphStyleAttributeName
+                                      inRange:fullRange
+                                      options:0
+                                   usingBlock:^(NSParagraphStyle *style, NSRange range, BOOL *) {
+          if (style && style.alignment != textAlignment) {
+            NSMutableParagraphStyle *const copy = [style mutableCopy];
+            copy.alignment = textAlignment;
+            [attributedString addAttribute:NSParagraphStyleAttributeName value:copy range:range];
+          } else if (!style && defaultParaStyle) {
+            [attributedString addAttribute:NSParagraphStyleAttributeName value:defaultParaStyle range:range];
+          }
+        }];
+      }
       attributedString_ = [attributedString copy];
       addMissingDefaultTextAttributes();
     }
@@ -815,7 +819,7 @@ private:
         shapedString_ = STUShapedStringCreate(nil, attributedString_, params_.defaultBaseWritingDirection, nullptr);
       }
       measuringTextFrame_ = STUTextFrameCreateWithShapedString(
-          nil, shapedString_, innerSize, params_.displayScale(), textFrameOptions_);
+          shapedString_, innerSize, params_.displayScale(), textFrameOptions_);
       measuringTextFrameInfo_ =
           labelTextFrameInfo(textFrameRef(measuringTextFrame_), params_.verticalAlignment, params_.displayScale());
     }
@@ -902,7 +906,7 @@ private:
                                                 defaultBaseWritingDirection:params_.defaultBaseWritingDirection];
         }
         textFrame_ = STUTextFrameCreateWithShapedString(
-            nil, shapedString_, params_.maxTextFrameSize(), params_.displayScale(), textFrameOptions_);
+            shapedString_, params_.maxTextFrameSize(), params_.displayScale(), textFrameOptions_);
       }
       textFrameInfo_ = labelTextFrameInfo(textFrameRef(textFrame_), params_.verticalAlignment, params_.displayScale());
       textFrameInfoIsValidForCurrentSize_ = true;
@@ -987,6 +991,8 @@ public:
         text, origin, TextFrameScaleAndDisplayScale{text, displayScale});
   }
 
+  bool hasDisplayedContent() const { return hasContent_; }
+
   STUTextFrame *textFrameForDisplayedLinks(STUTextLinkArray *links)
   {
     return hasContent_ && links == links_ ? temporaryTextFrame() : nil;
@@ -1016,8 +1022,9 @@ public:
     if (layerHasBackgroundColor_) {
       super_setBackgroundColor(backgroundColor);
     }
-    if (contentHasBackgroundColor_) {
-      clearContent();
+    if (contentHasBackgroundColor_ || task_) {
+      if (contentHasBackgroundColor_)
+        clearContent();
       invalidateImage();
     }
   }
@@ -1087,7 +1094,7 @@ public:
   void setReleasesShapedStringAfterRendering(bool releasesShapedStringAfterRendering)
   {
     params_.releasesShapedStringAfterRendering = releasesShapedStringAfterRendering;
-    params_.releasesShapedStringAfterRenderingWasExplicitlySet = true;
+    params_.explicitlySet.releasesShapedStringAfterRendering = true;
     if (releasesShapedStringAfterRendering && shapedString_ && !isInvalidated_ && hasContent_) {
       shapedString_ = nil;
     }
@@ -1096,7 +1103,7 @@ public:
   void setReleasesTextFrameAfterRendering(bool releasesTextFrameAfterRendering)
   {
     params_.releasesTextFrameAfterRendering = releasesTextFrameAfterRendering;
-    params_.releasesTextFrameAfterRenderingWasExplicitlySet = true;
+    params_.explicitlySet.releasesTextFrameAfterRendering = true;
     if (releasesTextFrameAfterRendering && textFrame_ && !isInvalidated_ && hasContent_ &&
         renderMode_ != LabelRenderMode::tiledSublayer) {
       releaseTextFrames();
@@ -1108,18 +1115,20 @@ public:
     if (params_.neverUseGrayscaleBitmapFormat == neverUsesGrayscaleBitmapFormat)
       return;
     params_.neverUseGrayscaleBitmapFormat = neverUsesGrayscaleBitmapFormat;
-    if (neverUsesGrayscaleBitmapFormat && hasContent_ && imageFormat_ == STUPredefinedCGImageFormatGrayscale) {
+    if (neverUsesGrayscaleBitmapFormat &&
+        (task_ || (hasContent_ && imageFormat_ == STUPredefinedCGImageFormatGrayscale))) {
       invalidateImage();
     }
   }
 
   void setNeverUsesExtendedRGBBitmapFormat(bool neverUsesExtendedRGBBitmapFormat)
   {
-    params_.neverUsesExtendedRGBBitmapFormatWasExplicitlySet = true;
+    params_.explicitlySet.neverUsesExtendedRGBBitmapFormat = true;
     if (params_.neverUsesExtendedRGBBitmapFormat == neverUsesExtendedRGBBitmapFormat)
       return;
     params_.neverUsesExtendedRGBBitmapFormat = neverUsesExtendedRGBBitmapFormat;
-    if (neverUsesExtendedRGBBitmapFormat && hasContent_ && imageFormat_ == STUPredefinedCGImageFormatExtendedRGB) {
+    if (task_ || (hasContent_ &&
+                  (!neverUsesExtendedRGBBitmapFormat || imageFormat_ == STUPredefinedCGImageFormatExtendedRGB))) {
       invalidateImage();
     }
   }
@@ -1224,24 +1233,6 @@ public:
     textFrameOptions_ = prerenderer.textFrameOptions().unretained;
     textFrameOptionsIsPrivate_ = false;
 
-    const bool neverUsesExtendedRGBBitmapFormat =
-        !params_.neverUsesExtendedRGBBitmapFormatWasExplicitlySet &&
-                prerenderer.params().neverUsesExtendedRGBBitmapFormatWasExplicitlySet
-            ? prerenderer.params().neverUsesExtendedRGBBitmapFormat
-            : params_.neverUsesExtendedRGBBitmapFormat;
-
-    const bool releasesShapedStringAfterRendering =
-        !params_.releasesShapedStringAfterRenderingWasExplicitlySet &&
-                prerenderer.params().releasesShapedStringAfterRenderingWasExplicitlySet
-            ? prerenderer.params().releasesShapedStringAfterRendering
-            : params_.releasesShapedStringAfterRendering;
-
-    const bool releasesTextFrameAfterRendering =
-        !params_.releasesTextFrameAfterRenderingWasExplicitlySet &&
-                prerenderer.params().releasesTextFrameAfterRenderingWasExplicitlySet
-            ? prerenderer.params().releasesTextFrameAfterRendering
-            : params_.releasesTextFrameAfterRendering;
-
     if (layerHasBackgroundColor_ && params_.backgroundColor() != prerenderer.params().backgroundColor()) {
       super_setBackgroundColor(prerenderer.params().backgroundColor());
     }
@@ -1249,11 +1240,8 @@ public:
       super_setContentsScale(prerenderer.params().displayScale());
     }
     contentInsets_ = prerenderer.contentInsets();
-    implicit_cast<LabelParametersWithoutSize &>(params_) =
-        implicit_cast<const LabelParametersWithoutSize &>(prerenderer.params());
-    params_.neverUsesExtendedRGBBitmapFormat = neverUsesExtendedRGBBitmapFormat;
-    params_.releasesShapedStringAfterRendering = releasesShapedStringAfterRendering;
-    params_.releasesTextFrameAfterRendering = releasesTextFrameAfterRendering;
+    contentInsetsAreDirectional_ = prerenderer.contentInsetsAreDirectional();
+    params_.applyPrerenderedParameters(prerenderer.params());
     if (!prerenderer.sizeOptions() || prerenderer.completedLayout()) {
       params_.setSize_afterBaseAssignment_alreadyCeiledToScale(prerenderer.params().size());
     } else {
@@ -1271,37 +1259,35 @@ public:
 
     // Assign task or task result.
 
+    const bool canUseImage = renderingTraitsMatch && prerenderer.isFrozen() &&
+        params_.neverUsesExtendedRGBBitmapFormat == prerenderer.params().neverUsesExtendedRGBBitmapFormat;
     bool didUsePrerenderedResult = false;
-    if (!prerenderer.isFinished()) {
-      if (renderingTraitsMatch && prerenderer.isFrozen()) {
-        taskIsStale_ = false;
-        task_ = &prerenderer;
-        prerenderer.registerWaitingLabelLayer(*this);
-      } else if (renderingTraitsMatch) {
+    if (prerenderer.isFinished() && prerenderer.stringIsEmpty()) {
+      updateTextFrameInfo();
+      contentBoundsInTextFrame_ = CGRectZero;
+      contentMayBeClipped_ = false;
+      contentHasBackgroundColor_ = false;
+      didUsePrerenderedResult = true;
+    } else if (!canUseImage || (prerenderer.isFinished() && !prerenderer.tryAcquireRenderedContent())) {
+      if (renderingTraitsMatch) {
         prerenderer.tryCopyLayoutInfoTo(*this);
       }
-      if (!task_ || !displaysAsynchronously_) {
-        [self setNeedsDisplay];
-      }
+      [self setNeedsDisplay];
     } else {
-      if (prerenderer.stringIsEmpty()) {
-        updateTextFrameInfo();
-        contentBoundsInTextFrame_ = CGRectZero;
-        contentMayBeClipped_ = false;
-        contentHasBackgroundColor_ = false;
-        didUsePrerenderedResult = true;
-      } else if (renderingTraitsMatch) {
-        taskIsStale_ = false;
+      taskIsStale_ = false;
+      if (prerenderer.isFinished()) {
         prerenderer.assignResultTo(*this);
         didUsePrerenderedResult = true;
       } else {
-        [self setNeedsDisplay];
+        task_ = &prerenderer;
+        prerenderer.registerWaitingLabelLayer(*this);
+        if (!displaysAsynchronously_)
+          [self setNeedsDisplay];
       }
     }
-    auto *const delegate = labelLayerDelegate_;
-    textLayoutWasInvalidated(delegate); // May invalidate this layer again.
+    textLayoutWasInvalidated(); // May invalidate this layer again.
     if (didUsePrerenderedResult && !isInvalidated_) {
-      didDisplayText(delegate);
+      didDisplayText();
     }
   }
 
@@ -1329,10 +1315,9 @@ private:
   {
     if (task_ != nil && !taskIsStale_ && displaysAsynchronously_ && !enteredBackground)
       return;
-    auto *const delegate = labelLayerDelegate_;
     const bool suggestedAsync =
         displaysAsynchronously_ && !enteredBackground && !prefersSynchronousDrawingForNextDisplay_;
-    const bool async = shouldDisplayAsync(delegate, suggestedAsync) && !enteredBackground;
+    const bool async = shouldDisplayAsync(suggestedAsync) && !enteredBackground;
     if (task_) {
       if (!textFrameInfoIsValidForCurrentSize_) {
         task_->tryCopyLayoutInfoTo(*this);
@@ -1354,7 +1339,7 @@ private:
       contentMayBeClipped_ = false;
       contentHasBackgroundColor_ = false;
       setHasBackgroundColor(true);
-      didDisplayText(delegate);
+      didDisplayText();
       return;
     }
     const bool allowExtendedRGBBitmapFormat = displayGamut_ != UIDisplayGamutSRGB;
@@ -1372,7 +1357,7 @@ private:
       if (params_.releasesShapedStringAfterRendering) {
         shapedString_ = nil;
       }
-      didDisplayText(delegate);
+      didDisplayText();
       return;
     }
     // async
@@ -1433,19 +1418,28 @@ private:
   void setContents(const LabelTextFrameRenderInfo &renderInfo, CGImage *__nullable image)
   {
     STU_ASSERT(textFrameInfoIsValidForCurrentSize_);
+    // An image can arrive after a drag started, or be shared by labels with different masks.
+    const auto mode = renderInfo.mode == LabelRenderMode::image && params_.alwaysUsesContentSublayer
+                          ? LabelRenderMode::imageInSublayer
+                          : renderInfo.mode;
+    // A redraw can change the backing store without invalidating layout first.
+    if (isRegisteredAsLayerThatMayHaveImage_ &&
+        (mode == LabelRenderMode::drawInCAContext || mode == LabelRenderMode::tiledSublayer)) {
+      clearContent();
+    }
     hasContent_ = true;
     imageFormat_ = renderInfo.imageFormat;
     contentHasBackgroundColor_ = renderInfo.shouldDrawBackgroundColor;
     contentBoundsInTextFrame_ = renderInfo.bounds;
     contentMayBeClipped_ = renderInfo.mayBeClipped;
-    if (renderInfo.mode <= LabelRenderMode::image) {
+    if (mode <= LabelRenderMode::image) {
       if (contentLayer_) {
         removeContentLayer();
       }
-      renderMode_ = renderInfo.mode;
+      renderMode_ = mode;
       setContentsGravity(textFrameInfo_.horizontalAlignment, textFrameInfo_.verticalAlignment);
     }
-    if (renderInfo.mode == LabelRenderMode::drawInCAContext) {
+    if (mode == LabelRenderMode::drawInCAContext) {
       STU_DEBUG_ASSERT(!image);
       setHasBackgroundColor(!contentHasBackgroundColor_);
       if (renderInfo.isOpaque != layerIsOpaque_) {
@@ -1456,7 +1450,7 @@ private:
         setContentsImageFormat(self, renderInfo.imageFormat);
       }
       super_display();
-    } else if (renderInfo.mode != LabelRenderMode::tiledSublayer) {
+    } else if (mode != LabelRenderMode::tiledSublayer) {
       RC<CGImage> createdImage;
       if (!image && textFrame_) {
         image_ = createLabelTextFrameImage(textFrame_, renderInfo, params_, nullptr);
@@ -1466,12 +1460,12 @@ private:
         registerAsLabelLayerThatHasImage();
       }
       STU_DEBUG_ASSERT(image != nullptr);
-      if (renderInfo.mode == LabelRenderMode::image) {
+      if (mode == LabelRenderMode::image) {
         setHasBackgroundColor(!contentHasBackgroundColor_);
         self.contents = (__bridge id)image;
         contentsIsNotNil_ = true;
       } else {
-        STU_ASSERT(renderInfo.mode == LabelRenderMode::imageInSublayer);
+        STU_ASSERT(mode == LabelRenderMode::imageInSublayer);
         setContentLayerContents((__bridge id)image);
       }
     } else {
@@ -1662,7 +1656,9 @@ private:
       }
     }
     contentLayer_.frame = contentFrame;
-    setHasBackgroundColor(!contentHasBackgroundColor_ || contentFrame.size.width < params_.size().width ||
+    // The drag mask also hides any background baked into a prerendered image.
+    setHasBackgroundColor(!contentHasBackgroundColor_ || params_.alwaysUsesContentSublayer ||
+                          contentFrame.size.width < params_.size().width ||
                           contentFrame.size.height < params_.size().height);
   }
 
@@ -1730,7 +1726,7 @@ private:
   }
 
   /// Layout invalidation may call a delegate method that may then call back into a method of this
-  /// class. Hence, to preserve invariants, invalidations should should happen at the end of a
+  /// class. Hence, to preserve invariants, invalidations should happen at the end of a
   /// method implementation.
 
   void invalidateShapedString()
@@ -1753,7 +1749,7 @@ private:
   {
     invalidateLayout_slowPath_main(preserveTextFrames);
     [self setNeedsDisplay];
-    textLayoutWasInvalidated(labelLayerDelegate_);
+    textLayoutWasInvalidated();
   }
   STU_NO_INLINE
   void invalidateLayout_slowPath_main(bool preserveTextFrames)
@@ -1822,7 +1818,7 @@ private:
         break;
       }
       if (oldTextFrameOrigin != textFrameOrigin_) {
-        didMoveDisplayedText(labelLayerDelegate_);
+        didMoveDisplayedText();
       }
       return;
     }
@@ -2107,8 +2103,7 @@ void LabelRenderTask::finish_onMainThread(void *taskPointer)
     }
     if (!label.taskIsStale_) {
       task.assignResultTo(label);
-      auto *const delegate = label.labelLayerDelegate_;
-      label.didDisplayText(delegate);
+      label.didDisplayText();
     } else {
       task.copyLayoutInfoTo(label);
     }
@@ -2658,7 +2653,12 @@ STU_REENABLE_CLANG_WARNING
   return impl.textFrameForDisplayedLinks(links);
 }
 
-- (STUTextFrame *)stu_textFrameForAccessibility
+- (bool)stu_hasDisplayedContent
+{
+  return impl.hasDisplayedContent();
+}
+
+- (STUTextFrame *)stu_temporaryTextFrame
 {
   return impl.temporaryTextFrame();
 }

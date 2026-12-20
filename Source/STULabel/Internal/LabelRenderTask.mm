@@ -58,7 +58,7 @@ void LabelLayoutAndRenderTask::createTextFrame(const STUCancellationFlag *__null
   const auto create = ^{
     STU_DEBUG_ASSERT(shapedString_ && !textFrame_ && !links_);
     textFrame_ = STUTextFrameCreateWithShapedStringRange(
-        nil, shapedString_, NSRange{0, sign_cast(shapedString_->shapedString->stringLength)},
+        shapedString_, NSRange{0, sign_cast(shapedString_->shapedString->stringLength)},
         params_.maxTextFrameSize(), params_.displayScale(), textFrameOptions_, cancellationFlag);
     if (!textFrame_) return;
     const TextFrame &textFrame = textFrameRef(textFrame_);

@@ -27,8 +27,12 @@ struct DynamicTypeFontScalingTests {
   @Test
   func `default fonts use each layer's rendering environment`() {
     let largeTraits = UITraitCollection(preferredContentSizeCategory: .large)
-    let accessibilityTraits = UITraitCollection(
-      preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
+    let accessibilityTraits = UITraitCollection {
+      $0.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+      #if targetEnvironment(macCatalyst)
+      $0.legibilityWeight = .bold
+      #endif
+    }
 
     let largeLayer = STULabelLayer()
     largeLayer.renderingTraitCollection = largeTraits
@@ -134,8 +138,59 @@ struct DynamicTypeFontScalingTests {
         == UIFont.preferredFont(forTextStyle: .body, compatibleWith: largeTraits))
   }
 
-  @Test
-  func `replacement text retires an implicit font preserved across a trait change`() {
+  enum TextSource: CaseIterable {
+    case plain, attributed, shaped, prerendered
+  }
+
+  @Test(arguments: TextSource.allCases)
+  func explicitFontsAssignedAfterEnablingAdjustment(_ source: TextSource) {
+    let label = STULabelWithOverridePreferredContentSizeCategory()
+    label.preferredContentSizeCategory = .accessibilityExtraLarge
+    label.adjustsFontForContentSizeCategory = true
+
+    let small = UITraitCollection(preferredContentSizeCategory: .small)
+    let font = UIFont.preferredFont(forTextStyle: .body, compatibleWith: small)
+    let metrics = UIFontMetrics(forTextStyle: .headline)
+    let base = UIFont.systemFont(ofSize: 20)
+    func capped(_ traits: UITraitCollection) -> UIFont {
+      metrics.scaledFont(for: base, maximumPointSize: 22, compatibleWith: traits)
+    }
+    let text = NSAttributedString([
+      ("A", [.font: font]),
+      ("B", [.font: capped(small)]),
+    ])
+    switch source {
+    case .plain:
+      label.font = font
+      label.text = "A"
+    case .attributed:
+      label.attributedText = text
+    case .shaped:
+      label.shapedText = STUShapedString(text)
+    case .prerendered:
+      let prerenderer = STULabelPrerenderer(traitCollection: label.traitCollection)
+      prerenderer.attributedText = text
+      prerenderer.setSize(CGSize(width: 200, height: 100), contentInsets: .zero, options: [])
+      prerenderer.render()
+      label.configure(with: prerenderer)
+    }
+
+    func assignedFont(at index: Int) -> UIFont? {
+      label.attributedText.attribute(.font, at: index, effectiveRange: nil) as? UIFont
+    }
+    #expect(assignedFont(at: 0) == font)
+    if source != .plain { #expect(assignedFont(at: 1) == capped(small)) }
+
+    label.preferredContentSizeCategory = .extraExtraExtraLarge
+    let traits = label.traitCollection
+    #expect(assignedFont(at: 0) == UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits))
+    if source != .plain { #expect(assignedFont(at: 1) == capped(traits)) }
+  }
+
+  @Test(arguments: [false, true])
+  func `replacement text retires an implicit font preserved across a trait change`(
+    readBeforeChange: Bool
+  ) {
     let largeTraits = UITraitCollection(preferredContentSizeCategory: .large)
     let accessibilityTraits = UITraitCollection(
       preferredContentSizeCategory: .accessibilityExtraExtraExtraLarge)
@@ -144,8 +199,11 @@ struct DynamicTypeFontScalingTests {
     let layer = STULabelLayer()
     layer.renderingTraitCollection = largeTraits
     layer.text = "Initial"
-    let largeFont = layer.font
-    _ = layer.attributedText
+    let largeFont = UIFont.preferredFont(forTextStyle: .body, compatibleWith: largeTraits)
+    if readBeforeChange {
+      #expect(layer.font == largeFont)
+      _ = layer.attributedText
+    }
 
     layer.renderingTraitCollection = accessibilityTraits
     #expect(layer.font == largeFont)
@@ -339,7 +397,7 @@ struct DynamicTypeFontScalingTests {
     label.preferredContentSizeCategory = .large
     label.font = preferredFont
     label.preferredContentSizeCategory = .extraExtraLarge
-    #expect(label.font != preferredFont)
+    #expect(label.font == UIFont.preferredFont(forTextStyle: .caption2, compatibleWith: label.traitCollection))
     #expect(label.font == preferredFont.stu_fontAdjusted(forContentSizeCategory: .extraExtraLarge))
     #expect(label.font == preferredFont.stu_fontAdjusted(forContentSizeCategory: .extraExtraLarge))
     label.preferredContentSizeCategory = .extraSmall
@@ -392,7 +450,9 @@ struct DynamicTypeFontScalingTests {
       scaledPreferredFont.stu_fontAdjusted(forContentSizeCategory: .large).pointSize
         == preferredFont2.pointSize)
     label.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
-    #expect(label.font.pointSize == 25)
+    let cappedBody = UIFontMetrics(forTextStyle: .body)
+      .scaledFont(for: preferredFont2, maximumPointSize: 25, compatibleWith: label.traitCollection)
+    #expect(label.font.pointSize == cappedBody.pointSize)
     #expect(
       label.font.pointSize
         == scaledPreferredFont.stu_fontAdjusted(forContentSizeCategory: .large)
@@ -404,7 +464,8 @@ struct DynamicTypeFontScalingTests {
     label.preferredContentSizeCategory = .large
 
     let helvetica = UIFont(name: "HelveticaNeue", size: 20)!
-    let scaledHelvetica = UIFontMetrics(forTextStyle: .headline)
+    let headline = UIFontMetrics(forTextStyle: .headline)
+    let scaledHelvetica = headline
       .scaledFont(
         for: helvetica,
         compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
@@ -413,7 +474,7 @@ struct DynamicTypeFontScalingTests {
 
     label.font = scaledHelvetica
     label.preferredContentSizeCategory = .extraExtraLarge
-    #expect(label.font != scaledHelvetica)
+    #expect(label.font == headline.scaledFont(for: helvetica, compatibleWith: label.traitCollection))
     #expect(
       label.font == scaledHelvetica.stu_fontAdjusted(forContentSizeCategory: .extraExtraLarge))
     #expect(
@@ -421,7 +482,7 @@ struct DynamicTypeFontScalingTests {
 
     label.preferredContentSizeCategory = .large
 
-    let scaledHelvetica2 = UIFontMetrics(forTextStyle: .headline)
+    let scaledHelvetica2 = headline
       .scaledFont(
         for: helvetica, maximumPointSize: 22,
         compatibleWith: UITraitCollection(preferredContentSizeCategory: .large))
@@ -433,8 +494,9 @@ struct DynamicTypeFontScalingTests {
     label.font = fixedFont
     label.font = scaledHelvetica2
     label.preferredContentSizeCategory = .extraExtraExtraLarge
-    #expect(label.font != scaledHelvetica2)
-    #expect(label.font.pointSize == 22)
+    let cappedHeadline = headline.scaledFont(
+      for: helvetica, maximumPointSize: 22, compatibleWith: label.traitCollection)
+    #expect(label.font == cappedHeadline)
     #expect(
       label.font == scaledHelvetica2.stu_fontAdjusted(forContentSizeCategory: .extraExtraExtraLarge)
     )
@@ -446,7 +508,7 @@ struct DynamicTypeFontScalingTests {
     label.font = fixedFont
     label.font = scaledHelvetica
     label.preferredContentSizeCategory = .extraExtraLarge
-    #expect(label.font != scaledHelvetica)
+    #expect(label.font == headline.scaledFont(for: helvetica, compatibleWith: label.traitCollection))
     #expect(
       label.font == scaledHelvetica.stu_fontAdjusted(forContentSizeCategory: .extraExtraLarge))
     label.font = nil

@@ -8,23 +8,6 @@
 
 namespace stu_label {
 
-STU_INLINE
-Rect<Float64> calculateSingleTextLineBounds(const ArrayRef<const TextLineSpan> spans,
-                                            const ArrayRef<const TextLineVerticalPosition> verticalPositions,
-                                            const InOut<Int> inOutSpanIndex)
-{
-  Int i = inOutSpanIndex;
-  const Int32 lineIndex = spans[i].lineIndex;
-  const Float64 startX = spans[i].x.start;
-  for (; i < spans.count(); ++i) {
-    if (spans[i].lineIndex != lineIndex)
-      break;
-  }
-  const Float64 endX = spans[i - 1].x.end;
-  inOutSpanIndex = i;
-  return {Range{startX, endX}, verticalPositions[lineIndex].y()};
-}
-
 TextLineSpansPathBounds
 calculateTextLineSpansPathBounds(const ArrayRef<const TextLineSpan> spans,
                                  const ArrayRef<const TextLineVerticalPosition> verticalPositions)
@@ -35,19 +18,19 @@ calculateTextLineSpansPathBounds(const ArrayRef<const TextLineSpan> spans,
     return {.rect = Rect{span.x, verticalPositions[span.lineIndex].y()},
             .pathExtendedToCommonHorizontalTextLineBoundsIsRect = true};
   }
-  Int i = 0;
-  bool textLineEndsIncluded = spans[0].isLeftEndOfLine;
-  Rect<Float64> bounds = calculateSingleTextLineBounds(spans, verticalPositions, InOut{i});
-  textLineEndsIncluded &= spans[i - 1].isRightEndOfLine;
-  bool xBoundsAreEqual = true;
-  while (i < spans.count()) {
-    xBoundsAreEqual &= spans[i].x.start == bounds.x.start;
-    textLineEndsIncluded &= spans[i].isLeftEndOfLine;
-    bounds = bounds.convexHull(calculateSingleTextLineBounds(spans, verticalPositions, InOut{i}));
-    xBoundsAreEqual &= spans[i - 1].x.end == bounds.x.end;
-    textLineEndsIncluded &= spans[i - 1].isRightEndOfLine;
+  // The path is a rectangle only if there is one uninterrupted span per
+  // consecutive line and their horizontal bounds match after extension.
+  const auto common = commonHorizontalTextLineBounds(spans);
+  const auto firstX = spans[0].extendedX(common);
+  UInt32 previousLine = spans[0].lineIndex;
+  Rect<Float64> bounds{spans[0].x, verticalPositions[previousLine].y()};
+  bool isRect = true;
+  for (Int i = 1; i < spans.count(); ++i) {
+    const auto &span = spans[i];
+    isRect &= span.lineIndex == previousLine + 1 && span.extendedX(common) == firstX;
+    bounds = bounds.convexHull({span.x, verticalPositions[span.lineIndex].y()});
+    previousLine = span.lineIndex;
   }
-  const bool isRect = textLineEndsIncluded | xBoundsAreEqual;
   return {.rect = bounds, .pathExtendedToCommonHorizontalTextLineBoundsIsRect = isRect};
 }
 

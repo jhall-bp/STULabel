@@ -556,7 +556,8 @@ public:
     return none;
   }
 private:
-  const void* __nullable styleInfos_[6];
+  static_assert(STUTextDecorationFlags == 0b111110);
+  const void* __nullable decorationInfos_[5];
 
 public:
   TextStyleOverride(const TextFrame&,
@@ -600,12 +601,16 @@ Optional<const TextStyleOverride&> TextStyle::styleOverride() const {
 STU_INLINE
 const void* TextStyle::nonnullInfoFromOverride(TextFlags component) const {
   const TextStyleOverride& so = *styleOverride();
+  // Highlights only replace decorations. Links, attachments and baseline offsets belong
+  // to the original style, even if the highlight changes the text color.
+  if (!(component & TextFlags::decorationFlags)) {
+    return so.overriddenStyle()->nonnullOwnInfo(component);
+  }
   static_assert(static_cast<Int>(TextFlags::hasBackground) == 2);
-  static_assert(static_cast<Int>(TextFlags::hasLink) == 1);
   // - 1 because hasBackground is the first overridable component, cf. TextStyleOverride::applyTo
   const int index = std::countr_zero(static_cast<UInt16>(component)) - 1;
-  STU_DEBUG_ASSERT(0 <= index && index < arrayLength(so.styleInfos_));
-  const void* const pointer = so.styleInfos_[index];
+  STU_DEBUG_ASSERT(0 <= index && index < arrayLength(so.decorationInfos_));
+  const void* const pointer = so.decorationInfos_[index];
   STU_ASSUME(pointer != nullptr);
   return pointer;
 }

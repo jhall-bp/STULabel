@@ -51,9 +51,9 @@ STU_EXPORT
 /// Changing @c renderingTraitCollection preserves the effective implicit font of existing text.
 /// Assigning replacement text resolves a new implicit default for the current traits. A font
 /// explicitly assigned by the consumer persists across both operations.
-@property (nonatomic, null_resettable) UIFont *font;
+@property (nonatomic, strong, null_resettable) UIFont *font;
 
-@property (nonatomic, null_resettable) UIColor *textColor;
+@property (nonatomic, strong, null_resettable) UIColor *textColor;
 
 @property (nonatomic) NSTextAlignment textAlignment;
 
@@ -88,9 +88,7 @@ STU_EXPORT
 /// setting the label's @c shapedText instead of the @c attributedText can be an effective
 /// optimization. (If you know the layout width of the label in advance, you could alternatively
 /// use a @c STULabelPrerenderer to reduce the work on the main-thread even further.)
-///
-/// If the attributed text is null, the getter returns an empty shaped string.
-@property (nonatomic, null_resettable) STUShapedString *shapedText;
+@property (nonatomic, strong, null_resettable) STUShapedString *shapedText;
 
 /// Default value: @c .top
 @property (nonatomic) STULabelVerticalAlignment verticalAlignment;
@@ -102,11 +100,8 @@ STU_EXPORT
 /// Default value: false
 @property (nonatomic) bool clipsContentToBounds;
 
-/// Sets @c maximumNumberOfLines, @c lastLineTruncationMode, @c truncationToken,
-/// @c minimumTextScaleFactor, @c textScaleFactorStepSize, @c textScalingBaselineAdjustment and
-/// @c lastHyphenationLocationInRangeCallback.
-///
-/// @c options.defaultTextAlignment is ignored.
+/// Applies the text frame options while preserving the layer's @c defaultTextAlignment.
+/// Pass nil to restore the default label options.
 - (void)setTextFrameOptions:(nullable STUTextFrameOptions *)options;
 
 @property (nonatomic) STUTextLayoutMode textLayoutMode;
@@ -120,7 +115,7 @@ STU_EXPORT
 /// Default value: @c .end
 @property (nonatomic) STULastLineTruncationMode lastLineTruncationMode;
 
-/// If the label's last line is truncated, this string will be inserted into into the text at the
+/// If the label's last line is truncated, this string will be inserted into the text at the
 /// point where the truncation starts.
 ///
 /// If this string is nil or empty, an ellipsis '…' character will be used as the truncation token.
@@ -147,7 +142,7 @@ STU_EXPORT
 /// Default value: @c nil
 @property (nonatomic, nullable) STULastHyphenationLocationInRangeFinder lastHyphenationLocationInRangeFinder;
 
-/// The actually displayed background color of the @c STULabeLayer.
+/// The background color displayed by the @c STULabelLayer.
 @property (nonatomic, nullable) CGColorRef displayedBackgroundColor;
 
 /// The @c CALayer background color, which may be null even though the background color of the
@@ -171,9 +166,9 @@ STU_REENABLE_CLANG_WARNING
 /// Default value: true
 @property (nonatomic) bool overrideColorsApplyToHighlightedText;
 
-@property (nonatomic, nullable) UIColor *overrideTextColor;
+@property (nonatomic, strong, nullable) UIColor *overrideTextColor;
 
-@property (nonatomic, nullable) UIColor *overrideLinkColor;
+@property (nonatomic, strong, nullable) UIColor *overrideLinkColor;
 
 @property (nonatomic, strong, nullable) STULabelDrawingBlock drawingBlock;
 

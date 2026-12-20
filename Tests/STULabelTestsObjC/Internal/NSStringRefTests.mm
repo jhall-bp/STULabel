@@ -33,7 +33,7 @@ using namespace stu_label;
 @interface MutableStringRef : NSString {
 @public
   const Char16 *utf16;
-  UInt length;
+  stu::UInt length;
   bool doNotReturnPointer;
 }
 @end
@@ -367,6 +367,20 @@ static Int lastEndIndexOf(const NSStringRef &string, Range<Int> range, Char32 cp
     }
   }
   XCTAssertEqual(caseCount, 766U);
+}
+
+- (void)testIndicConjunctSearchStopsBeforePrependCharacters
+{
+  // GB9b joins the prepends to the second conjunct. GB9c cannot cross them.
+  NSString *const input = @"क्\u0600\u0600क्ष";
+  for (const bool buffered : {false, true}) {
+    NSString *const backing = buffered ? [[StringWrapper alloc] initWithString:input] : input;
+    const NSStringRef string{backing};
+    XCTAssertEqual(string.endIndexOfGraphemeClusterAt(0), 2);
+    XCTAssertEqual(string.endIndexOfGraphemeClusterAt(2), string.count());
+    XCTAssertEqual(string.startIndexOfGraphemeClusterAt(string.count() - 1), 2);
+    XCTAssertEqual(string.indexOfLastGraphemeClusterBreakBefore(string.count()), 2);
+  }
 }
 
 - (void)testLongIndicConjunctSearch

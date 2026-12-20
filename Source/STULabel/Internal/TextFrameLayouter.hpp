@@ -71,8 +71,7 @@ public:
   ///
   /// @param accuracy The desired absolute accuracy of the returned estimate.
   ScaleFactorEstimate estimateScaleFactorNeededToFit(Float64 frameHeight, Int32 maxLineCount,
-                                                     NSAttributedString* attributedString,
-                                                     Float64 minScale, Float64 accuracy) const;
+                                                     const TextFrameOptions& options, Float64 accuracy) const;
 
   bool needToJustifyLines() const { return needToJustifyLines_; }
 
@@ -115,7 +114,8 @@ public:
   ArrayRef<const TextFrameLine> lines() const { return lines_; }
 
   Int32 truncatedStringLength() const {
-    return paras_.isEmpty() ? 0 : paras_[$ - 1].rangeInTruncatedString.end;
+    const auto visible = paragraphs();
+    return visible.isEmpty() ? 0 : visible[$ - 1].rangeInTruncatedString.end;
   }
 
   ArrayRef<const FontRef> fonts() const { return tokenStyleBuffer_.fonts(); }

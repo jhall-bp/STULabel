@@ -145,7 +145,7 @@ TEST(CopyConstructArray)
     std::tuple<int> *const newArray = alloc.allocate<std::tuple<int>>(3);
     CHECK_EQ(copyConstructArray(array, 3, newArray), array + 3);
     for (Int i = 0; i < 3; ++i) {
-      CHECK_EQ(std::get<0>(array[i]), i + 1);
+      CHECK_EQ(std::get<0>(newArray[i]), i + 1);
     }
     alloc.deallocate(newArray, 3);
   }

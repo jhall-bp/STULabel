@@ -93,17 +93,12 @@ void TextStyleOverride::applyTo(const TextStyle &style)
                           colorIndex};
   overriddenStyle_ = &style;
 
-  if (!(effectiveFlags & (TextFlags::hasBackground | TextFlags::hasShadow | TextFlags::hasUnderline |
-                          TextFlags::hasStrikethrough | TextFlags::hasStroke | TextFlags::hasAttachment))) {
+  if (!(effectiveFlags & TextFlags::decorationFlags)) {
     return;
   }
 
-  static_assert(static_cast<Int>(TextFlags::hasBackground) == 2);
-  static_assert(static_cast<Int>(TextFlags::hasLink) == 1);
-  // - 1 because hasBackground is the first overridable component, cf. nonnullInfoFromOverride
-
 #define setStyleInfo(component, styleInfoName)                                                                         \
-  styleInfos_[std::countr_zero(static_cast<UInt16>(component)) - 1] =                                                     \
+  decorationInfos_[std::countr_zero(static_cast<UInt16>(component)) - 1] =                                                \
       !(preservedFlags & component) ? &highlightStyle_->info.styleInfoName : style.nonnullOwnInfo(component)
 
   setStyleInfo(TextFlags::hasBackground, background);
@@ -113,9 +108,6 @@ void TextStyleOverride::applyTo(const TextStyle &style)
   setStyleInfo(TextFlags::hasStroke, stroke);
 
 #undef setStyleInfo
-
-  styleInfos_[std::countr_zero(static_cast<UInt16>(STUTextHasAttachment)) - 1] =
-      !(effectiveFlags & TextFlags::hasAttachment) ? nil : style.nonnullOwnInfo(TextFlags::hasAttachment);
 }
 
 TextStyleOverride::TextStyleOverride(Range<Int32> drawnLineRange,

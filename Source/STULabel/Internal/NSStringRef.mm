@@ -726,8 +726,10 @@ struct BreakFinder
       case IndicConjunctBreak::none:
         if (scalarIndex + 1 + (cp > 0xffff) == start
             && graphemeClusterCategory(cp) == Category::prepend) {
-          start = scalarIndex;
-          return false;
+          // GB9b includes adjacent prepends, but GB9c cannot resume on their other side.
+          start = string.indexOfEndOfLastCodePointWhere(Range{0, scalarIndex}, [](Char32 c) {
+            return graphemeClusterCategory(c) != Category::prepend;
+          });
         }
         return true;
       }

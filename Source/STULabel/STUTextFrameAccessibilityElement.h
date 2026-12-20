@@ -8,7 +8,7 @@ typedef bool (^STUTextLinkRangePredicate)(STUTextRange range, id linkValue, CGPo
 
 @class STUTextFrameAccessibilitySubelement;
 
-/// Must only by used on the main thread.
+/// Must only be used on the main thread.
 STU_EXPORT
 @interface STUTextFrameAccessibilityElement : UIAccessibilityElement
 
