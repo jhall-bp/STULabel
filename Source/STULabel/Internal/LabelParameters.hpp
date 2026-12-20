@@ -31,17 +31,40 @@ public:
   bool clipsContentToBounds : 1;
   bool neverUseGrayscaleBitmapFormat : 1;
   bool neverUsesExtendedRGBBitmapFormat : 1;
-  bool neverUsesExtendedRGBBitmapFormatWasExplicitlySet : 1;
   bool releasesShapedStringAfterRendering : 1;
-  bool releasesShapedStringAfterRenderingWasExplicitlySet : 1;
   bool releasesTextFrameAfterRendering : 1;
-  bool releasesTextFrameAfterRenderingWasExplicitlySet : 1;
   bool alwaysUsesContentSublayer : 1;
 
 protected:
   bool isHighlighted_ : 1;
   bool isEffectivelyHighlighted_ : 1;
   bool edgeInsetsAreNonZero_ : 1;
+
+public:
+  struct {
+    bool neverUsesExtendedRGBBitmapFormat : 1;
+    bool releasesShapedStringAfterRendering : 1;
+    bool releasesTextFrameAfterRendering : 1;
+  } explicitlySet;
+
+  void applyPrerenderedParameters(const LabelParametersWithoutSize& source) {
+    // Preferences set on the layer survive reuse. An imported value is not a layer override.
+    const auto overrides = explicitlySet;
+    const bool restrictGamut = neverUsesExtendedRGBBitmapFormat;
+    const bool releaseString = releasesShapedStringAfterRendering;
+    const bool releaseFrame = releasesTextFrameAfterRendering;
+    const bool useSublayer = alwaysUsesContentSublayer;
+    source.freezeDrawingOptions();
+    *this = source;
+    explicitlySet = overrides;
+    alwaysUsesContentSublayer = useSublayer;
+    if (overrides.neverUsesExtendedRGBBitmapFormat || !source.explicitlySet.neverUsesExtendedRGBBitmapFormat)
+      neverUsesExtendedRGBBitmapFormat = restrictGamut;
+    if (overrides.releasesShapedStringAfterRendering || !source.explicitlySet.releasesShapedStringAfterRendering)
+      releasesShapedStringAfterRendering = releaseString;
+    if (overrides.releasesTextFrameAfterRendering || !source.explicitlySet.releasesTextFrameAfterRendering)
+      releasesTextFrameAfterRendering = releaseFrame;
+  }
 
 private:
   NSRange highlightRange_{NSRange{0, NSUIntegerMax}};

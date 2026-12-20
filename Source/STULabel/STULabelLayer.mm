@@ -301,35 +301,45 @@ public:
   }
 
 private:
-  bool shouldDisplayAsync(NSObject<STULabelLayerDelegate> *delegate, bool proposedValue)
+  // A preceding callback can replace the delegate and its cached implementations.
+  // Resolve the receiver separately for each notification.
+  bool shouldDisplayAsync(bool proposedValue)
   {
-    if (delegate && shouldDisplayAsyncMethod_) {
-      return shouldDisplayAsyncMethod_(
-          delegate, @selector(labelLayer:shouldDisplayAsynchronouslyWithProposedValue:), self, proposedValue);
+    if (shouldDisplayAsyncMethod_) {
+      if (auto *const delegate = labelLayerDelegate_) {
+        return shouldDisplayAsyncMethod_(
+            delegate, @selector(labelLayer:shouldDisplayAsynchronouslyWithProposedValue:), self, proposedValue);
+      }
     }
     return proposedValue;
   }
 
-  void didDisplayText(NSObject<STULabelLayerDelegate> *delegate)
+  void didDisplayText()
   {
-    if (!delegate || !didDisplayTextMethod_)
+    if (!didDisplayTextMethod_)
       return;
-    didDisplayTextMethod_(
-        delegate, @selector(labelLayer:didDisplayTextWithFlags:inRect:), self, textFrameInfo_.flags, contentBounds());
+    if (auto *const delegate = labelLayerDelegate_) {
+      didDisplayTextMethod_(
+          delegate, @selector(labelLayer:didDisplayTextWithFlags:inRect:), self, textFrameInfo_.flags, contentBounds());
+    }
   }
 
-  void didMoveDisplayedText(NSObject<STULabelLayerDelegate> *delegate)
+  void didMoveDisplayedText()
   {
-    if (!delegate || !didMoveDisplayedTextMethod_)
+    if (!didMoveDisplayedTextMethod_)
       return;
-    didMoveDisplayedTextMethod_(delegate, @selector(labelLayer:didMoveDisplayedTextToRect:), self, contentBounds());
+    if (auto *const delegate = labelLayerDelegate_) {
+      didMoveDisplayedTextMethod_(delegate, @selector(labelLayer:didMoveDisplayedTextToRect:), self, contentBounds());
+    }
   }
 
-  void textLayoutWasInvalidated(NSObject<STULabelLayerDelegate> *delegate)
+  void textLayoutWasInvalidated()
   {
-    if (!delegate || !textLayoutWasInvalidatedMethod_)
+    if (!textLayoutWasInvalidatedMethod_)
       return;
-    textLayoutWasInvalidatedMethod_(delegate, @selector(labelLayerTextLayoutWasInvalidated:), self);
+    if (auto *const delegate = labelLayerDelegate_) {
+      textLayoutWasInvalidatedMethod_(delegate, @selector(labelLayerTextLayoutWasInvalidated:), self);
+    }
   }
 
 private:
@@ -1010,8 +1020,9 @@ public:
     if (layerHasBackgroundColor_) {
       super_setBackgroundColor(backgroundColor);
     }
-    if (contentHasBackgroundColor_) {
-      clearContent();
+    if (contentHasBackgroundColor_ || task_) {
+      if (contentHasBackgroundColor_)
+        clearContent();
       invalidateImage();
     }
   }
@@ -1081,7 +1092,7 @@ public:
   void setReleasesShapedStringAfterRendering(bool releasesShapedStringAfterRendering)
   {
     params_.releasesShapedStringAfterRendering = releasesShapedStringAfterRendering;
-    params_.releasesShapedStringAfterRenderingWasExplicitlySet = true;
+    params_.explicitlySet.releasesShapedStringAfterRendering = true;
     if (releasesShapedStringAfterRendering && shapedString_ && !isInvalidated_ && hasContent_) {
       shapedString_ = nil;
     }
@@ -1090,7 +1101,7 @@ public:
   void setReleasesTextFrameAfterRendering(bool releasesTextFrameAfterRendering)
   {
     params_.releasesTextFrameAfterRendering = releasesTextFrameAfterRendering;
-    params_.releasesTextFrameAfterRenderingWasExplicitlySet = true;
+    params_.explicitlySet.releasesTextFrameAfterRendering = true;
     if (releasesTextFrameAfterRendering && textFrame_ && !isInvalidated_ && hasContent_ &&
         renderMode_ != LabelRenderMode::tiledSublayer) {
       releaseTextFrames();
@@ -1102,18 +1113,20 @@ public:
     if (params_.neverUseGrayscaleBitmapFormat == neverUsesGrayscaleBitmapFormat)
       return;
     params_.neverUseGrayscaleBitmapFormat = neverUsesGrayscaleBitmapFormat;
-    if (neverUsesGrayscaleBitmapFormat && hasContent_ && imageFormat_ == STUPredefinedCGImageFormatGrayscale) {
+    if (neverUsesGrayscaleBitmapFormat &&
+        (task_ || (hasContent_ && imageFormat_ == STUPredefinedCGImageFormatGrayscale))) {
       invalidateImage();
     }
   }
 
   void setNeverUsesExtendedRGBBitmapFormat(bool neverUsesExtendedRGBBitmapFormat)
   {
-    params_.neverUsesExtendedRGBBitmapFormatWasExplicitlySet = true;
+    params_.explicitlySet.neverUsesExtendedRGBBitmapFormat = true;
     if (params_.neverUsesExtendedRGBBitmapFormat == neverUsesExtendedRGBBitmapFormat)
       return;
     params_.neverUsesExtendedRGBBitmapFormat = neverUsesExtendedRGBBitmapFormat;
-    if (neverUsesExtendedRGBBitmapFormat && hasContent_ && imageFormat_ == STUPredefinedCGImageFormatExtendedRGB) {
+    if (task_ || (hasContent_ &&
+                  (!neverUsesExtendedRGBBitmapFormat || imageFormat_ == STUPredefinedCGImageFormatExtendedRGB))) {
       invalidateImage();
     }
   }
@@ -1218,24 +1231,6 @@ public:
     textFrameOptions_ = prerenderer.textFrameOptions().unretained;
     textFrameOptionsIsPrivate_ = false;
 
-    const bool neverUsesExtendedRGBBitmapFormat =
-        !params_.neverUsesExtendedRGBBitmapFormatWasExplicitlySet &&
-                prerenderer.params().neverUsesExtendedRGBBitmapFormatWasExplicitlySet
-            ? prerenderer.params().neverUsesExtendedRGBBitmapFormat
-            : params_.neverUsesExtendedRGBBitmapFormat;
-
-    const bool releasesShapedStringAfterRendering =
-        !params_.releasesShapedStringAfterRenderingWasExplicitlySet &&
-                prerenderer.params().releasesShapedStringAfterRenderingWasExplicitlySet
-            ? prerenderer.params().releasesShapedStringAfterRendering
-            : params_.releasesShapedStringAfterRendering;
-
-    const bool releasesTextFrameAfterRendering =
-        !params_.releasesTextFrameAfterRenderingWasExplicitlySet &&
-                prerenderer.params().releasesTextFrameAfterRenderingWasExplicitlySet
-            ? prerenderer.params().releasesTextFrameAfterRendering
-            : params_.releasesTextFrameAfterRendering;
-
     if (layerHasBackgroundColor_ && params_.backgroundColor() != prerenderer.params().backgroundColor()) {
       super_setBackgroundColor(prerenderer.params().backgroundColor());
     }
@@ -1243,11 +1238,8 @@ public:
       super_setContentsScale(prerenderer.params().displayScale());
     }
     contentInsets_ = prerenderer.contentInsets();
-    implicit_cast<LabelParametersWithoutSize &>(params_) =
-        implicit_cast<const LabelParametersWithoutSize &>(prerenderer.params());
-    params_.neverUsesExtendedRGBBitmapFormat = neverUsesExtendedRGBBitmapFormat;
-    params_.releasesShapedStringAfterRendering = releasesShapedStringAfterRendering;
-    params_.releasesTextFrameAfterRendering = releasesTextFrameAfterRendering;
+    contentInsetsAreDirectional_ = prerenderer.contentInsetsAreDirectional();
+    params_.applyPrerenderedParameters(prerenderer.params());
     if (!prerenderer.sizeOptions() || prerenderer.completedLayout()) {
       params_.setSize_afterBaseAssignment_alreadyCeiledToScale(prerenderer.params().size());
     } else {
@@ -1265,37 +1257,35 @@ public:
 
     // Assign task or task result.
 
+    const bool canUseImage = renderingTraitsMatch && prerenderer.isFrozen() &&
+        params_.neverUsesExtendedRGBBitmapFormat == prerenderer.params().neverUsesExtendedRGBBitmapFormat;
     bool didUsePrerenderedResult = false;
-    if (!prerenderer.isFinished()) {
-      if (renderingTraitsMatch && prerenderer.isFrozen()) {
-        taskIsStale_ = false;
-        task_ = &prerenderer;
-        prerenderer.registerWaitingLabelLayer(*this);
-      } else if (renderingTraitsMatch) {
+    if (prerenderer.isFinished() && prerenderer.stringIsEmpty()) {
+      updateTextFrameInfo();
+      contentBoundsInTextFrame_ = CGRectZero;
+      contentMayBeClipped_ = false;
+      contentHasBackgroundColor_ = false;
+      didUsePrerenderedResult = true;
+    } else if (!canUseImage || (prerenderer.isFinished() && !prerenderer.tryAcquireRenderedContent())) {
+      if (renderingTraitsMatch) {
         prerenderer.tryCopyLayoutInfoTo(*this);
       }
-      if (!task_ || !displaysAsynchronously_) {
-        [self setNeedsDisplay];
-      }
+      [self setNeedsDisplay];
     } else {
-      if (prerenderer.stringIsEmpty()) {
-        updateTextFrameInfo();
-        contentBoundsInTextFrame_ = CGRectZero;
-        contentMayBeClipped_ = false;
-        contentHasBackgroundColor_ = false;
-        didUsePrerenderedResult = true;
-      } else if (renderingTraitsMatch) {
-        taskIsStale_ = false;
+      taskIsStale_ = false;
+      if (prerenderer.isFinished()) {
         prerenderer.assignResultTo(*this);
         didUsePrerenderedResult = true;
       } else {
-        [self setNeedsDisplay];
+        task_ = &prerenderer;
+        prerenderer.registerWaitingLabelLayer(*this);
+        if (!displaysAsynchronously_)
+          [self setNeedsDisplay];
       }
     }
-    auto *const delegate = labelLayerDelegate_;
-    textLayoutWasInvalidated(delegate); // May invalidate this layer again.
+    textLayoutWasInvalidated(); // May invalidate this layer again.
     if (didUsePrerenderedResult && !isInvalidated_) {
-      didDisplayText(delegate);
+      didDisplayText();
     }
   }
 
@@ -1323,10 +1313,9 @@ private:
   {
     if (task_ != nil && !taskIsStale_ && displaysAsynchronously_ && !enteredBackground)
       return;
-    auto *const delegate = labelLayerDelegate_;
     const bool suggestedAsync =
         displaysAsynchronously_ && !enteredBackground && !prefersSynchronousDrawingForNextDisplay_;
-    const bool async = shouldDisplayAsync(delegate, suggestedAsync) && !enteredBackground;
+    const bool async = shouldDisplayAsync(suggestedAsync) && !enteredBackground;
     if (task_) {
       if (!textFrameInfoIsValidForCurrentSize_) {
         task_->tryCopyLayoutInfoTo(*this);
@@ -1348,7 +1337,7 @@ private:
       contentMayBeClipped_ = false;
       contentHasBackgroundColor_ = false;
       setHasBackgroundColor(true);
-      didDisplayText(delegate);
+      didDisplayText();
       return;
     }
     const bool allowExtendedRGBBitmapFormat = displayGamut_ != UIDisplayGamutSRGB;
@@ -1366,7 +1355,7 @@ private:
       if (params_.releasesShapedStringAfterRendering) {
         shapedString_ = nil;
       }
-      didDisplayText(delegate);
+      didDisplayText();
       return;
     }
     // async
@@ -1724,7 +1713,7 @@ private:
   }
 
   /// Layout invalidation may call a delegate method that may then call back into a method of this
-  /// class. Hence, to preserve invariants, invalidations should should happen at the end of a
+  /// class. Hence, to preserve invariants, invalidations should happen at the end of a
   /// method implementation.
 
   void invalidateShapedString()
@@ -1747,7 +1736,7 @@ private:
   {
     invalidateLayout_slowPath_main(preserveTextFrames);
     [self setNeedsDisplay];
-    textLayoutWasInvalidated(labelLayerDelegate_);
+    textLayoutWasInvalidated();
   }
   STU_NO_INLINE
   void invalidateLayout_slowPath_main(bool preserveTextFrames)
@@ -1816,7 +1805,7 @@ private:
         break;
       }
       if (oldTextFrameOrigin != textFrameOrigin_) {
-        didMoveDisplayedText(labelLayerDelegate_);
+        didMoveDisplayedText();
       }
       return;
     }
@@ -2101,8 +2090,7 @@ void LabelRenderTask::finish_onMainThread(void *taskPointer)
     }
     if (!label.taskIsStale_) {
       task.assignResultTo(label);
-      auto *const delegate = label.labelLayerDelegate_;
-      label.didDisplayText(delegate);
+      label.didDisplayText();
     } else {
       task.copyLayoutInfoTo(label);
     }

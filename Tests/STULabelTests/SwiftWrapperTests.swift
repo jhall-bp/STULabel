@@ -53,6 +53,33 @@ struct SwiftWrapperTests {
     layer.configure(with: prerenderer)
     #expect(layer.releasesShapedStringAfterRendering == !explicitLayerPreference)
     #expect(!layer.releasesTextFrameAfterRendering)
+
+    let next = STULabelPrerenderer(traitCollection: .current)
+    next.releasesShapedStringAfterRendering = false
+    next.releasesTextFrameAfterRendering = true
+    layer.configure(with: next)
+    #expect(!layer.releasesShapedStringAfterRendering)
+    #expect(layer.releasesTextFrameAfterRendering)
+
+    layer.configure(with: STULabelPrerenderer(traitCollection: .current))
+    layer.configure(with: prerenderer)
+    #expect(layer.releasesShapedStringAfterRendering == !explicitLayerPreference)
+  }
+
+  @Test
+  func aReusedLayerImportsTheInsetDirectionFromEachPrerenderer() {
+    let layer = STULabelLayer()
+    let renderer = STULabelPrerenderer(traitCollection: .current)
+    renderer.userInterfaceLayoutDirection = .leftToRight
+    let size = CGSize(width: 200, height: 60)
+    renderer.setSize(size, directionalContentInsets: .init(top: 0, leading: 10, bottom: 0, trailing: 20))
+    layer.configure(with: renderer)
+    layer.userInterfaceLayoutDirection = .rightToLeft
+    #expect(layer.contentInsets.left == 20)
+    renderer.setSize(size, contentInsets: .init(top: 0, left: 10, bottom: 0, right: 20))
+    layer.configure(with: renderer)
+    layer.userInterfaceLayoutDirection = .rightToLeft
+    #expect(layer.contentInsets.left == 10)
   }
 
   @Test

@@ -111,6 +111,14 @@ public:
     return [traitCollection_ isEqual:traitCollection];
   }
 
+  // A previous recipient may have released the last CGImage protecting the pixels.
+  // The next createCGImage() consumes the acquired access.
+  bool tryAcquireRenderedContent() {
+    STU_DEBUG_ASSERT(isFinished() && !stringIsEmpty_);
+    return renderInfo_.mode == LabelRenderMode::tiledSublayer
+        || image_.tryMakeNonPurgeableUntilNextCGImageIsCreated();
+  }
+
   NSAttributedString* __nullable attributedString() const { return attributedString_; }
 
   bool fontIsExplicit() const { return fontIsExplicit_; }
@@ -170,6 +178,8 @@ public:
   }
 
   const CGSize& size() const { return size_; }
+
+  bool contentInsetsAreDirectional() const { return contentInsetsAreDirectional_; }
 
   STULabelPrerendererSizeOptions sizeOptions() const { return sizeOptions_; }
 
@@ -303,19 +313,19 @@ public:
   void setNeverUsesExtendedRGBBitmapFormat(bool neverUsesExtendedRGBBitmapFormat) {
     checkNotFrozen();
     params_.neverUsesExtendedRGBBitmapFormat = neverUsesExtendedRGBBitmapFormat;
-    params_.neverUsesExtendedRGBBitmapFormatWasExplicitlySet = true;
+    params_.explicitlySet.neverUsesExtendedRGBBitmapFormat = true;
   }
 
   void setReleasesShapedStringAfterRendering(bool releasesShapedStringAfterRendering) {
     checkNotFrozen();
     params_.releasesShapedStringAfterRendering = releasesShapedStringAfterRendering;
-    params_.releasesShapedStringAfterRenderingWasExplicitlySet = true;
+    params_.explicitlySet.releasesShapedStringAfterRendering = true;
   }
 
   void setReleasesTextFrameAfterRendering(bool releasesTextFrameAfterRendering) {
     checkNotFrozen();
     params_.releasesTextFrameAfterRendering = releasesTextFrameAfterRendering;
-    params_.releasesTextFrameAfterRenderingWasExplicitlySet = true;
+    params_.explicitlySet.releasesTextFrameAfterRendering = true;
   }
 
   // MARK: - Getting layout information
