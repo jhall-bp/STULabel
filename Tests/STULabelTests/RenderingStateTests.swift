@@ -75,6 +75,57 @@ struct RenderingStateTests {
   }
 
   @Test
+  func fontAndColorGapsAreIndependentAcrossStyleRuns() {
+    checkAttributeGaps(varyFont: false)
+    checkAttributeGaps(varyFont: true)
+  }
+
+  private func checkAttributeGaps(varyFont: Bool) {
+    let layer = STULabelLayer()
+    layer.renderingTraitCollection = UITraitCollection(preferredContentSizeCategory: .accessibilityLarge)
+    let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: layer.renderingTraitCollection)
+    let regular = UIFont.systemFont(ofSize: 13)
+    let bold = UIFont.boldSystemFont(ofSize: 13)
+    let parts = ["A", "🌍", "e\u{301}", "文"]
+    // Cover every combination of presence and absence, including overlapping gaps.
+    for fonts in 0..<(1 << parts.count) {
+      for colors in 0..<(1 << parts.count) {
+        let input = NSMutableAttributedString()
+        let expected = NSMutableAttributedString()
+        for (i, part) in parts.enumerated() {
+          var attributes: StringAttributes = [.underlineStyle: i % 2]
+          if fonts & (1 << i) != 0 { attributes[.font] = varyFont && i % 2 == 1 ? bold : regular }
+          if colors & (1 << i) != 0 { attributes[.foregroundColor] = UIColor.red }
+          input.append(NSAttributedString(string: part, attributes: attributes))
+          attributes[.font] = attributes[.font] ?? body
+          attributes[.foregroundColor] = attributes[.foregroundColor] ?? UIColor.label
+          expected.append(NSAttributedString(string: part, attributes: attributes))
+        }
+        let snapshot = NSAttributedString(attributedString: input)
+        layer.attributedText = snapshot
+        #expect(layer.attributedText == expected, "Font mask \(fonts), color mask \(colors), varying font \(varyFont)")
+        #expect(input == snapshot)
+      }
+    }
+  }
+
+  @Test
+  func fullyStyledTextKeepsImmutableInputAndCopiesMutableInput() {
+    let text = NSAttributedString([
+      ("First", [.font: UIFont.boldSystemFont(ofSize: 18), .foregroundColor: UIColor.blue]),
+      (" second", [.font: UIFont.systemFont(ofSize: 15), .foregroundColor: UIColor.label]),
+    ])
+    let layer = STULabelLayer()
+    layer.attributedText = text
+    #expect(layer.attributedText === text)
+
+    let mutable = NSMutableAttributedString(attributedString: text)
+    layer.attributedText = mutable
+    mutable.removeAttribute(.font, range: NSRange(0..<mutable.length))
+    #expect(layer.attributedText == text)
+  }
+
+  @Test
   func resettingAnAttributedColorPreservesParagraphStyles() throws {
     let layer = STULabelLayer()
     let paragraph = NSMutableParagraphStyle()
