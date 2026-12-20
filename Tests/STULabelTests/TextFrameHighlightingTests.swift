@@ -166,31 +166,31 @@ struct TextFrameHighlightingTests {
         b.lastLineTruncationMode = .middle
         b.truncationToken = token
       })
-    assertSnapshot(of: image(f), as: .image, named: "no-highlighting")
+    assertSnapshot(of: image(f), as: .image.platformReference, named: "no-highlighting")
     let hs = STUTextHighlightStyle { b in
       b.setUnderlineStyle(.single, color: nil)
       b.textColor = .red
     }
-    assertSnapshot(of: image(f, nil, (f.indices, hs)), as: .image, named: "all-red")
+    assertSnapshot(of: image(f, nil, (f.indices, hs)), as: .image.platformReference, named: "all-red")
 
     assertSnapshot(
-      of: image(f, nil, (f.range(forRangeInOriginalString: NSRange(0...1)), hs)), as: .image,
+      of: image(f, nil, (f.range(forRangeInOriginalString: NSRange(0...1)), hs)), as: .image.platformReference,
       named: "0-1-red")
     assertSnapshot(
-      of: image(f, nil, (f.range(forRangeInOriginalString: NSRange(4...4)), hs)), as: .image,
+      of: image(f, nil, (f.range(forRangeInOriginalString: NSRange(4...4)), hs)), as: .image.platformReference,
       named: "4-red")
     assertSnapshot(
       of: image(
         f, f.range(forRangeInOriginalString: NSRange(2...4)),
-        (f.range(forRangeInOriginalString: NSRange(4...4)), hs)), as: .image,
+        (f.range(forRangeInOriginalString: NSRange(4...4)), hs)), as: .image.platformReference,
       named: "2-4-drawn_4-red")
     assertSnapshot(
       of: image(
         f, f.range(forRangeInOriginalString: NSRange(5...10)),
-        (f.range(forRangeInTruncatedString: NSRange(7...7)), hs)), as: .image,
+        (f.range(forRangeInTruncatedString: NSRange(7...7)), hs)), as: .image.platformReference,
       named: "5-a-drawn_7-red")
     assertSnapshot(
-      of: image(f, nil, (f.range(forRangeInTruncatedString: NSRange(12...12)), hs)), as: .image,
+      of: image(f, nil, (f.range(forRangeInTruncatedString: NSRange(12...12)), hs)), as: .image.platformReference,
       named: "d-red")
   }
 
@@ -221,15 +221,15 @@ struct TextFrameHighlightingTests {
       b.setUnderlineStyle(.single, color: nil)
       b.textColor = .red
     }
-    assertSnapshot(of: image(f, nil, (f.indices, hs)), as: .image, named: "all-red")
+    assertSnapshot(of: image(f, nil, (f.indices, hs)), as: .image.platformReference, named: "all-red")
     assertSnapshot(
       of: image(
         f, f.range(forRangeInOriginalString: NSRange(1...3)),
         (hyphenIndex..<indexAfterHyphen, hs)),
-      as: .image, named: "1-3-drawn_hyphen-red")
+      as: .image.platformReference, named: "1-3-drawn_hyphen-red")
     assertSnapshot(
       of: image(f, hyphenIndex..<indexAfterHyphen, nil),
-      as: .image, named: "black-hyphen-only")
+      as: .image.platformReference, named: "black-hyphen-only")
   }
 
   @Test
@@ -241,12 +241,12 @@ struct TextFrameHighlightingTests {
     }
     assertSnapshot(
       of: image(f, nil, (f.range(forRangeInOriginalString: NSRange(0...4)), hs)),
-      as: .image, named: "0-4-red")
+      as: .image.platformReference, named: "0-4-red")
     assertSnapshot(
       of: image(
         f, f.range(forRangeInOriginalString: NSRange(4...9)),
         (f.range(forRangeInOriginalString: NSRange(5...6)), hs)),
-      as: .image, named: "4-9-drawn_5-6-red")
+      as: .image.platformReference, named: "4-9-drawn_5-6-red")
   }
 
   @Test
@@ -264,15 +264,15 @@ struct TextFrameHighlightingTests {
       let suffix = MemoryLayout<Int>.size == 4 ? "_32bit" : ""
       assertSnapshot(
         of: image(f, nil, (f.range(forRangeInOriginalString: NSRange(1...1)), hs)),
-        as: .image, named: "1-red" + suffix)
+        as: .image.platformReference, named: "1-red" + suffix)
       assertSnapshot(
         of: image(f, nil, (f.range(forRangeInOriginalString: NSRange(1...4)), hs)),
-        as: .image, named: "1-4-red" + suffix)
+        as: .image.platformReference, named: "1-4-red" + suffix)
       assertSnapshot(
         of: image(
           f, f.range(forRangeInOriginalString: NSRange(2...3)),
           (f.range(forRangeInOriginalString: NSRange(2...2)), hs)),
-        as: .image, named: "2-3-drawn_2-red")
+        as: .image.platformReference, named: "2-3-drawn_2-red")
     }
     do {
       // Helvetica Neue does not contains caret positions for ligatures.
@@ -281,10 +281,10 @@ struct TextFrameHighlightingTests {
           string: "fi\u{2060}fi", attributes: [.font: UIFont(name: "HelveticaNeue", size: 18)!]))
       assertSnapshot(
         of: image(f, nil, (f.range(forRangeInOriginalString: NSRange(1...3)), hs)),
-        as: .image, named: "1-2-red")
+        as: .image.platformReference, named: "1-2-red")
       assertSnapshot(
         of: image(f, nil, (f.range(forRangeInOriginalString: NSRange(3...4)), hs)),
-        as: .image, named: "2-3-red")
+        as: .image.platformReference, named: "2-3-red")
     }
   }
 
@@ -297,11 +297,11 @@ struct TextFrameHighlightingTests {
     }
     assertSnapshot(
       of: image(f, nil, (f.range(forRangeInOriginalString: NSRange(2...4)), hs)),
-      as: .image, named: "2-4-red")
+      as: .image.platformReference, named: "2-4-red")
     assertSnapshot(
       of: image(
         f, f.range(forRangeInOriginalString: NSRange(2...6)),
         (f.range(forRangeInOriginalString: NSRange(5...6)), hs)),
-      as: .image, named: "2-6-drawn_5-6-red")
+      as: .image.platformReference, named: "2-6-drawn_5-6-red")
   }
 }

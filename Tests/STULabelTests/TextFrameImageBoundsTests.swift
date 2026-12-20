@@ -198,7 +198,7 @@ struct TextFrameImageBoundsTests {
       of: self.image(
         tf, tf.range(forRangeInOriginalString: NSRange(2...3)),
         options),
-      as: .image, named: "if_with_shadow")
+      as: .image.platformReference, named: "if_with_shadow")
   }
 
   @Test
@@ -222,7 +222,7 @@ struct TextFrameImageBoundsTests {
     options.highlightStyle = STUTextHighlightStyle { b in
       b.setStroke(width: 0, color: UIColor.clear, doNotFill: false)
     }
-    assertSnapshot(of: self.image(tf, nil, options), as: .image, named: "LL_unstroked")
+    assertSnapshot(of: self.image(tf, nil, options), as: .image.platformReference, named: "LL_unstroked")
 
     options.highlightRange = STUTextRange(range: NSRange(1...1), type: .rangeInOriginalString)
     options.highlightStyle = STUTextHighlightStyle { b in

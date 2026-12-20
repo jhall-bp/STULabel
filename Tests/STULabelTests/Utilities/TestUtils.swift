@@ -1,9 +1,23 @@
 // Copyright 2018 Stephan Tolksdorf
 
 import Foundation
+import SnapshotTesting
 import STULabel.ImageUtils
 import STULabelSwift
 import Testing
+
+extension Snapshotting where Value == UIImage, Format == UIImage {
+  /// Use a separate reference only for images that render differently on Catalyst.
+  var platformReference: Self {
+    #if targetEnvironment(macCatalyst)
+      var strategy = self
+      strategy.pathExtension = "macCatalyst.png"
+      return strategy
+    #else
+      return self
+    #endif
+  }
+}
 
 extension Trait where Self == ConditionTrait {
   // SnapshotTesting also creates a UIWindow when capturing a UIView.

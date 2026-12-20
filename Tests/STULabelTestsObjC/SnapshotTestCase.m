@@ -116,7 +116,7 @@ static NSString *escapeFilename(NSString *fileName)
         return;
       }
       if (CGImageIsMask(cgImage)) {
-        reportError(@"The image must must not be a mask image (i.e. have only an alpha channel)");
+        reportError(@"The snapshot must not be a mask image");
         return;
       }
     }
@@ -127,7 +127,7 @@ static NSString *escapeFilename(NSString *fileName)
     NSString *const path = [!escapedSuffix ? _fullpath : [_fullpath stringByAppendingString:escapedSuffix]
         stringByAppendingString:@".png"];
     if (_shouldRecordSnapshotsInsteadOfCheckingThem) {
-      [self stu_createDirectoryIfNecesary:[path stringByDeletingLastPathComponent]];
+      [self stu_createDirectoryIfNecessary:[path stringByDeletingLastPathComponent]];
       [self stu_savePNGImage:image path:path];
       reportFailure(@"Saved a reference image. Rerun the test with"
                      " shouldRecordSnapshotsInsteadOfCheckingThem set to false!");
@@ -166,7 +166,7 @@ static NSString *escapeFilename(NSString *fileName)
     if (escapedSuffix) {
       diffPath = [diffPath stringByAppendingString:escapedSuffix];
     }
-    [self stu_createDirectoryIfNecesary:[diffPath stringByDeletingLastPathComponent]];
+    [self stu_createDirectoryIfNecessary:[diffPath stringByDeletingLastPathComponent]];
     [self stu_savePNGImage:referenceImage path:[diffPath stringByAppendingString:@"_reference.png"]];
     [self stu_savePNGImage:image path:[diffPath stringByAppendingString:@"_failed.png"]];
     if (!sizeIsDifferent) {
@@ -175,10 +175,12 @@ static NSString *escapeFilename(NSString *fileName)
                      " The image diff has been saved to: %@_diff.png",
                     diffPath);
     } else {
-      reportFailure(@"The size (%@) of the snapshot image is different from the size of the reference"
-                     " image (%@). Both images have been saved to: '%@(_failed|_reference).png'.",
-                    NSStringFromCGSize(image.size),
-                    NSStringFromCGSize(referenceImage.size),
+      reportFailure(@"The snapshot is %zu × %zu pixels and the reference is %zu × %zu pixels."
+                     " Both images have been saved to '%@(_failed|_reference).png'.",
+                    CGImageGetWidth(cgImage),
+                    CGImageGetHeight(cgImage),
+                    width,
+                    height,
                     diffPath);
     }
 #undef reportFailure
@@ -186,7 +188,7 @@ static NSString *escapeFilename(NSString *fileName)
   } // autoreleasepool
 }
 
-- (void)stu_createDirectoryIfNecesary:(NSString *)directory
+- (void)stu_createDirectoryIfNecessary:(NSString *)directory
 {
   NSError *error;
   if ([_fileManager createDirectoryAtPath:directory withIntermediateDirectories:true attributes:nil error:&error]) {
@@ -462,7 +464,7 @@ static __nullable CGImageRef createDiffImage(CGImageRef image, CGImageRef refere
     const vImage_Error error =
         vImageBuffer_InitWithCGImage(&vbuffer, &vformat, nil, image, kvImagePrintDiagnosticsToConsole);
     if (error) {
-      fatalError(@"SnapshotTestCase image image conversion failed");
+      fatalError(@"SnapshotTestCase image conversion failed");
     }
     data = nil;
     bytes = vbuffer.data;

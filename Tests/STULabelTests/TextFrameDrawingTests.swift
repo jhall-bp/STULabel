@@ -148,7 +148,7 @@ struct TextFrameDrawingTests {
       frame.draw()
       let image = UIGraphicsGetImageFromCurrentImageContext()!
       UIGraphicsEndImageContext()
-      assertSnapshot(of: image, as: .image(perceptualPrecision: 0.99))
+      assertSnapshot(of: image, as: .image(perceptualPrecision: 0.99).platformReference)
     }
     // Draw with explicit contextBaseCTM_d:-2 parameter into context created by UIKit.
     do {
@@ -160,7 +160,7 @@ struct TextFrameDrawingTests {
       frame.draw(in: cgContext, contextBaseCTM_d: -2, pixelAlignBaselines: true)
       let image = UIGraphicsGetImageFromCurrentImageContext()!
       UIGraphicsEndImageContext()
-      assertSnapshot(of: image, as: .image(perceptualPrecision: 0.99))
+      assertSnapshot(of: image, as: .image(perceptualPrecision: 0.99).platformReference)
     }
     // Draw with explicit contextBaseCTM_d:1 parameter into context created with
     // CoreGraphics function.
@@ -174,7 +174,7 @@ struct TextFrameDrawingTests {
           frame.draw(in: context, contextBaseCTM_d: 1, pixelAlignBaselines: true)
         })!
       let image = UIImage(cgImage: cgImage, scale: displayScale, orientation: .up)
-      assertSnapshot(of: image, as: .image(perceptualPrecision: 0.99))
+      assertSnapshot(of: image, as: .image(perceptualPrecision: 0.99).platformReference)
     }
   }
 
@@ -204,7 +204,7 @@ struct TextFrameDrawingTests {
       UIGraphicsEndImageContext()
       // If the rounding doesn't work, the horizontal edges of the underline and the background
       // will be aliased.
-      assertSnapshot(of: image, as: .image(perceptualPrecision: 0.99))
+      assertSnapshot(of: image, as: .image(perceptualPrecision: 0.99).platformReference)
     }
 
     let scaledFrame = STUTextFrame(
@@ -230,7 +230,7 @@ struct TextFrameDrawingTests {
       UIGraphicsEndImageContext()
       // If the rounding doesn't work, the horizontal edges of the underline and the background
       // will be aliased.
-      assertSnapshot(of: image, as: .image, named: "scaled")
+      assertSnapshot(of: image, as: .image.platformReference, named: "scaled")
     }
   }
 
@@ -277,6 +277,6 @@ struct TextFrameDrawingTests {
         }))
     let pdfImage = UIImage(cgImage: pdfCGImage, scale: 1, orientation: .up)
 
-    assertSnapshot(of: pdfImage, as: .image(perceptualPrecision: 0.99))
+    assertSnapshot(of: pdfImage, as: .image(perceptualPrecision: 0.99).platformReference)
   }
 }

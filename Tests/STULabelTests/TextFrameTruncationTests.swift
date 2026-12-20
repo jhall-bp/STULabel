@@ -312,49 +312,49 @@ struct TruncationTests {
       let f = textFrame(
         "X测测X", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle)
-      assertSnapshot(of: image(f), as: .image, named: "PingFang")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "PingFang")
     }
     do {
       let f = textFrame(
         "X测测X", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle,
         truncationToken: NSAttributedString(string: "…", attributes: [.font: font]))
-      assertSnapshot(of: image(f), as: .image, named: "Hoefler")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "Hoefler")
     }
 
     do {
       let f = textFrame(
         "X测X测X", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle)
-      assertSnapshot(of: image(f), as: .image, named: "PingFang")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "PingFang")
     }
 
     do {
       let f = textFrame(
         "X测X测XX", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle)
-      assertSnapshot(of: image(f), as: .image, named: "PingFang")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "PingFang")
     }
 
     do {
       let f = textFrame(
         "XX测X测X", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle)
-      assertSnapshot(of: image(f), as: .image, named: "Hoefler")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "Hoefler")
     }
 
     do {
       let f = textFrame(
         "XX测X测X测X", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle)
-      assertSnapshot(of: image(f), as: .image, named: "Hoefler")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "Hoefler")
     }
 
     do {
       let f = textFrame(
         "XX测测X测X测X", font: font, width: width + 1, maxLineCount: 1,
         lastLineTruncationMode: .middle)
-      assertSnapshot(of: image(f), as: .image, named: "PingFang")
+      assertSnapshot(of: image(f), as: .image.platformReference, named: "PingFang")
     }
   }
 

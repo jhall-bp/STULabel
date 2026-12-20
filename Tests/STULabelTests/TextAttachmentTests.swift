@@ -231,7 +231,7 @@ struct TextAttachmentTests {
               + tf.lines[0].baselineOrigin.y),
           size: imageSize))
 
-    assertSnapshot(of: image(tf), as: .image(perceptualPrecision: 0.99))
+    assertSnapshot(of: image(tf), as: .image(perceptualPrecision: 0.99).platformReference)
   }
 
   @Test
@@ -254,7 +254,7 @@ struct TextAttachmentTests {
       STUShapedString(text), size: CGSize(width: 100, height: 50),
       displayScale: displayScale, options: nil)
 
-    assertSnapshot(of: image(tf), as: .image(perceptualPrecision: 0.99))
+    assertSnapshot(of: image(tf), as: .image(perceptualPrecision: 0.99).platformReference)
   }
 
   @Test
@@ -277,7 +277,7 @@ struct TextAttachmentTests {
       STUShapedString(text), size: CGSize(width: 100, height: 50),
       displayScale: displayScale, options: options)
 
-    assertSnapshot(of: image(tf), as: .image(perceptualPrecision: 0.99))
+    assertSnapshot(of: image(tf), as: .image(perceptualPrecision: 0.99).platformReference)
   }
 
   let ctRunDelegateKey = kCTRunDelegateAttributeName as NSAttributedString.Key
