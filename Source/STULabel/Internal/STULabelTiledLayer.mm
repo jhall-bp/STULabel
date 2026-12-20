@@ -188,15 +188,12 @@ public:
     if (!visibleBoundsObserver_.window() && !layoutEvenWithoutWindow) {
       // Let's wait until the layer has a window and actually needs to be displayed before we update
       // the tiles.
-      baseDisplayScale_ = 0;
+      layoutWasDeferred_ = true;
       setNeedsDisplay();
       return;
     }
     // Derive zoom limits from the requested raster scale, never a previous downsampled result.
-    baseDisplayScale_ = contentsScale_;
-    if (!(baseDisplayScale_ > 0)) {
-      baseDisplayScale_ = 1;
-    }
+    layoutWasDeferred_ = false;
 
     const auto oldSize = size_;
     if (updateSizeAndVisibleBounds()) {
@@ -320,7 +317,7 @@ public:
   void display()
   {
     checkNotDisplaying();
-    if (!(baseDisplayScale_ > 0)) {
+    if (layoutWasDeferred_) {
       layout(true);
     }
     isDisplaying_ = true;
@@ -413,29 +410,19 @@ private:
   /// Returns true if size_, displayScale_ or visibleBounds_.size changes.
   bool updateSizeAndVisibleBounds()
   {
-    STU_ASSERT(baseDisplayScale_ > 0);
     bool displayScaleChanged = contentsScaleChanged_;
-    /// We have to be careful not to consume too much memory if a transform with scale less than
-    /// displayScale/baseDisplayScale_ zooms out the layer and hence makes more tiles visible than
-    /// would normally fit on the screen.
     Rect<CGFloat> visibleBounds = visibleBoundsObserver_.calculateVisibleBounds();
-    if (const CGFloat areaScale = visibleBoundsObserver_.areaScale(); displayScaleChanged || areaScale_ != areaScale) {
+    // Zoom is relative to contentsScale_. A collapsed viewport gives no scale information,
+    // even if its transformed bounding box has area. Keep the last usable zoom in that case.
+    if (const CGFloat areaScale = visibleBoundsObserver_.areaScale(); areaScale > 0 && areaScale_ != areaScale) {
       areaScale_ = areaScale;
-      const CGFloat threshold = sqrt(areaScale) * baseDisplayScale_;
-      if (threshold >= contentsScale_ * zoomScale_) {
-        if (zoomScale_ < 1 && threshold > contentsScale_ * zoomScale_) {
-          do
-            zoomScale_ *= 2;
-          while (threshold > contentsScale_ * zoomScale_);
-          zoomScale_ = min(zoomScale_, 1.f);
-          displayScaleChanged = true;
-        }
-      } else if (2.5 * threshold < contentsScale_ * zoomScale_) {
-        do
-          zoomScale_ /= 2;
-        while (2.5 * threshold < contentsScale_ * zoomScale_);
-        displayScaleChanged = true;
-      }
+      const CGFloat threshold = min(1., sqrt(areaScale));
+      const CGFloat previous = zoomScale_;
+      while (zoomScale_ < threshold)
+        zoomScale_ *= 2;
+      while (zoomScale_ > 2.5 * threshold)
+        zoomScale_ /= 2;
+      displayScaleChanged |= previous != zoomScale_;
     }
     /// Note that adjusting the displayScale by the zoom scale here is purely a safety measure to
     /// limit memory consumption. If you want to support smooth zooming, you should switch between
@@ -484,15 +471,16 @@ private:
   STU_NO_INLINE
   void updateWindowSizeAndTileSize(UIWindow *__unsafe_unretained window)
   {
-    Size<CGFloat> windowSize = window ? window.bounds.size : layerSize_;
-    CGFloat displayScale = contentsScale_;
+    Size<CGFloat> windowSize = window ? window.bounds.size : CGSizeZero;
     if (!(windowSize.width > 0) || !(windowSize.height > 0)) {
       windowSize = CGSize{1920, 1080};
     }
-    if (!(displayScale > 0)) {
-      displayScale = 1;
+    windowSize *= contentsScale_;
+    // A detached label can be many screens tall. Size its tiles for the visible viewport.
+    if (!window && !visibleBounds_.isEmpty()) {
+      windowSize.width = min(windowSize.width, visibleBounds_.width());
+      windowSize.height = min(windowSize.height, visibleBounds_.height());
     }
-    windowSize *= displayScale;
     windowSize.roundToNearbyInt();
     windowSize_ =
         Size{truncatePositiveFloatTo<SInt>(windowSize.width), truncatePositiveFloatTo<SInt>(windowSize.height)};
@@ -820,6 +808,11 @@ private:
   STU_NO_INLINE
   void resizeTiles(Size<SInt> oldTiledLayerSize)
   {
+    if (size_.width == 0 || size_.height == 0) {
+      removeAllTiles();
+      tileSize_ = {};
+      return;
+    }
     const Size oldTileSize = tileSize_;
     updateWindowSizeAndTileSize(visibleBoundsObserver_.window());
     const Size newTileSize = tileSize_;
@@ -839,14 +832,12 @@ private:
       Rect bounds = tileRect_;
       bounds.x *= oldTileSize.width;
       bounds.y *= oldTileSize.height;
-      bounds.x.end = min(bounds.x.end, oldTiledLayerSize.width);
-      bounds.y.end = min(bounds.y.end, oldTiledLayerSize.height);
-      Rect tileRect = {Range{bounds.x.start + (newTileSize.width - 1), bounds.x.end} / newTileSize.width,
-                       Range{bounds.y.start + (newTileSize.height - 1), bounds.y.end} / newTileSize.height};
-      const Rect maxRect = tileRectOverlappingNonNegativeBounds(Rect{{}, size_}, newTileSize);
-      tileRect.x.end = min(tileRect.x.end, maxRect.x.end);
-      tileRect.y.end = min(tileRect.y.end, maxRect.y.end);
-      return tileRect;
+      // Reuse only whole tiles common to both sizes. A partial edge tile needs a new frame
+      // and its clipped pixel count would not match the area reserved for copying below.
+      bounds.x.end = min(bounds.x.end, oldTiledLayerSize.width, size_.width);
+      bounds.y.end = min(bounds.y.end, oldTiledLayerSize.height, size_.height);
+      return Rect{Range{bounds.x.start + (newTileSize.width - 1), bounds.x.end} / newTileSize.width,
+                  Range{bounds.y.start + (newTileSize.height - 1), bounds.y.end} / newTileSize.height};
     }();
     if (newTileRect.isEmpty() || newTileSize == oldTileSize) {
       setTileRect(newTileRect);
@@ -934,7 +925,7 @@ private:
                             const auto rest = oldTile.neededArea_.fetch_sub(area, std::memory_order_release) - area;
                             STU_ASSERT(rest >= 0);
                             if (rest == 0) {
-                              oldTile.neededArea_.load(std::memory_order_acquire);
+                              (void)oldTile.neededArea_.load(std::memory_order_acquire);
                               // Release the old images as early as possible.
                               oldTile.tempCGImage_ = nullptr;
                               oldTile.image_ = PurgeableImage();
@@ -1102,7 +1093,7 @@ private:
         STU_DEBUG_ASSERT(status == Status::usedByTask);
         return true;
       }
-      status_.load(std::memory_order_acquire);
+      (void)status_.load(std::memory_order_acquire);
       task_ = nil;
       return false;
     }
@@ -1304,7 +1295,7 @@ private:
   bool sectorPrerendered_[4];
 
   CGFloat contentsScale_{1};
-  CGFloat baseDisplayScale_; ///< Updated by layout().
+  bool layoutWasDeferred_{true};
   CGFloat areaScale_{1};
   CGFloat zoomScale_{1};           ///< Is <= 1. Prevents excessive memory use during zoom out operations.
   CGFloat displayScale_{1};        ///< contentsScale_*zoomScale_

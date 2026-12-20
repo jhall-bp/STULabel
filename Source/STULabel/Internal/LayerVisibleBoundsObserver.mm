@@ -105,7 +105,7 @@ static void removeSuperlayerObserver(CALayer *__unsafe_unretained superlayer,
     removePropertyObserver(@"mask", )
   }
   FOR_ALL_OBSERVED_NON_SUBLAYER_PROPERTIES(removePropertyObserver)
-#undef removeObserver
+#undef removePropertyObserver
 
   observer->_visibleBoundsObserver = nullptr;
   objc_setAssociatedObject(superlayer, &visibleBoundsObserver, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
