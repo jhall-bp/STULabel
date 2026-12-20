@@ -819,7 +819,7 @@ private:
         shapedString_ = STUShapedStringCreate(nil, attributedString_, params_.defaultBaseWritingDirection, nullptr);
       }
       measuringTextFrame_ = STUTextFrameCreateWithShapedString(
-          nil, shapedString_, innerSize, params_.displayScale(), textFrameOptions_);
+          shapedString_, innerSize, params_.displayScale(), textFrameOptions_);
       measuringTextFrameInfo_ =
           labelTextFrameInfo(textFrameRef(measuringTextFrame_), params_.verticalAlignment, params_.displayScale());
     }
@@ -906,7 +906,7 @@ private:
                                                 defaultBaseWritingDirection:params_.defaultBaseWritingDirection];
         }
         textFrame_ = STUTextFrameCreateWithShapedString(
-            nil, shapedString_, params_.maxTextFrameSize(), params_.displayScale(), textFrameOptions_);
+            shapedString_, params_.maxTextFrameSize(), params_.displayScale(), textFrameOptions_);
       }
       textFrameInfo_ = labelTextFrameInfo(textFrameRef(textFrame_), params_.verticalAlignment, params_.displayScale());
       textFrameInfoIsValidForCurrentSize_ = true;

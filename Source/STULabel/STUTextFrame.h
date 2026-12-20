@@ -116,7 +116,9 @@ typedef struct STUTextFrameLayoutInfo
   CGFloat textScaleFactor;
 } NS_SWIFT_NAME(STUTextFrame.LayoutInfo) STUTextFrameLayoutInfo;
 
+/// A completed text layout. Store any additional state alongside the frame.
 STU_EXPORT
+__attribute__((objc_subclassing_restricted))
 @interface STUTextFrame : NSObject
 
 - (instancetype)initWithShapedString:(STUShapedString *)shapedString

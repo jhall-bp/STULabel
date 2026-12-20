@@ -7,6 +7,24 @@ import Testing
 @MainActor
 struct TextFrameLayoutInfoTests {
   @Test
+  func cancelledInitializationLeavesOtherFramesIntact() throws {
+    let text = NSAttributedString(string: "first second", attributes: [.font: UIFont.systemFont(ofSize: 18)])
+    let shaped = STUShapedString(text, defaultBaseWritingDirection: .leftToRight)
+    let size = CGSize(width: 200, height: 50)
+    var flag = STUCancellationFlag()
+    let first = try #require(STUTextFrame(shaped, stringRange: NSRange(0..<5), size: size,
+                                          displayScale: 2, cancellationFlag: &flag))
+    STUCancellationFlagSetCancelled(&flag)
+    let cancelled = STUTextFrame(shaped, size: size, displayScale: 2, cancellationFlag: &flag)
+    #expect(cancelled == nil)
+
+    let second = STUTextFrame(shaped, stringRange: NSRange(6..<12), size: size, displayScale: 2)
+    #expect(first !== second)
+    #expect(first.truncatedAttributedString.string == "first")
+    #expect(second.truncatedAttributedString.string == "second")
+  }
+
+  @Test
   func pathRectangularityAccountsForPartialAndSeparatedSpans() throws {
     func frame(_ s: String) -> STUTextFrame {
       let text = NSAttributedString(string: s, attributes: [.font: UIFont.systemFont(ofSize: 18)])
