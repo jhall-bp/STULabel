@@ -109,3 +109,135 @@ struct LinkOverlayTests {
     #expect(overlay.superlayer == nil)
   }
 }
+
+@MainActor
+private final class LinkDragSession: NSObject, UIDragSession {
+  var localContext: Any?
+  let items = [UIDragItem]()
+  let allowsMoveOperation = false
+  let isRestrictedToDraggingApplication = false
+  var point = CGPoint.zero
+  func location(in view: UIView) -> CGPoint { point }
+  func hasItemsConforming(toTypeIdentifiers typeIdentifiers: [String]) -> Bool { false }
+  func canLoadObjects(ofClass aClass: any NSItemProviderReading.Type) -> Bool { false }
+}
+
+@MainActor
+private final class RedrawingLinkDelegate: NSObject, STULabelDelegate {
+  var redrawDuringPermission = false
+  var keepsLink = false
+  private(set) var didRedraw = false
+
+  private func redraw(_ label: STULabel) {
+    didRedraw = true
+    label.attributedText = NSAttributedString(string: "New", attributes: [.link: keepsLink ? "old" : "new"])
+    label.layer.display()
+  }
+
+  func label(
+    _ label: STULabel, overlayStyleForActiveLink link: STUTextLink,
+    withDefault style: STULabelOverlayStyle?
+  ) -> STULabelOverlayStyle? {
+    redraw(label)
+    return style
+  }
+
+  func label(
+    _ label: STULabel, contextMenuConfigurationForLink link: STUTextLink, at location: CGPoint
+  ) -> UIContextMenuConfiguration? {
+    redraw(label)
+    return UIContextMenuConfiguration(identifier: nil, previewProvider: nil, actionProvider: nil)
+  }
+
+  func label(_ label: STULabel, link: STUTextLink, canBeDraggedFrom point: CGPoint) -> Bool {
+    if redrawDuringPermission { redraw(label) }
+    return true
+  }
+
+  func label(_ label: STULabel, dragItemForLink link: STUTextLink) -> UIDragItem? {
+    if !redrawDuringPermission { redraw(label) }
+    return UIDragItem(itemProvider: NSItemProvider(object: "Old" as NSString))
+  }
+}
+
+extension LinkOverlayTests {
+  enum Interaction: CaseIterable { case touch, menu, dragPermission, dragItem }
+
+  @Test(arguments: Interaction.allCases, [false, true])
+  func redrawDuringLinkCallback(interaction: Interaction, keepsLink: Bool) throws {
+    let label = STULabel(frame: CGRect(x: 0, y: 0, width: 200, height: 50))
+    label.attributedText = NSAttributedString(string: "Old link", attributes: [.link: "old"])
+    label.layer.display()
+    try #require(label.links.count == 1)
+    let bounds = label.links[0].bounds
+    let point = CGPoint(x: bounds.midX, y: bounds.midY)
+    let delegate = RedrawingLinkDelegate()
+    delegate.keepsLink = keepsLink
+    delegate.redrawDuringPermission = interaction == .dragPermission
+    label.delegate = delegate
+    switch interaction {
+    case .touch:
+      let touch = LinkTouch()
+      touch.point = point
+      label.touchesBegan([touch], with: nil)
+      #expect(label.activeLink?.rangeInTruncatedString == (keepsLink ? NSRange(0..<3) : nil))
+      label.touchesCancelled([touch], with: nil)
+    case .menu:
+      let configuration = label.contextMenuInteraction(
+        label.contextMenuInteraction, configurationForMenuAtLocation: point)
+      #expect(label.selectedTextRange.flatMap { label.text(in: $0) } == (keepsLink ? "New" : nil))
+      #expect((configuration != nil) == keepsLink)
+    case .dragPermission, .dragItem:
+      let session = LinkDragSession()
+      session.point = point
+      let items = label.dragInteraction(label.dragInteraction, itemsForBeginning: session)
+      #expect(items.count == (keepsLink ? 1 : 0))
+      if keepsLink { #expect(items.first?.previewProvider?() != nil) }
+    }
+    #expect(delegate.didRedraw)
+  }
+}
+
+@MainActor
+private final class LinkDragAnimator: NSObject, UIDragAnimating {
+  func addAnimations(_ animations: @escaping () -> Void) { animations() }
+  func addCompletion(_ completion: @escaping (UIViewAnimatingPosition) -> Void) { completion(.end) }
+}
+
+extension LinkOverlayTests {
+  @Test
+  func prerenderedImageKeepsDragMaskUntilSessionEnds() throws {
+    let label = STULabel(frame: CGRect(x: 0, y: 0, width: 200, height: 50))
+    label.tintColor = .black
+    let source = STULabelPrerenderer(traitCollection: label.traitCollection)
+    source.setSize(label.bounds.size, contentInsets: .zero)
+    source.attributedText = NSAttributedString(string: "Details", attributes: [
+      .link: URL(string: "https://example.com")!, .font: UIFont.systemFont(ofSize: 18)
+    ])
+    source.overrideLinkColor = label.tintColor
+    source.backgroundColor = UIColor.white.cgColor
+    source.drawingBlockImageBounds = .viewBounds
+    source.drawingBlockColorOptions = [.onlyUsesTextColors]
+    source.drawingBlock = { $0.draw() }
+    source.render()
+    label.configure(with: source)
+    try #require(label.layer.contents != nil)
+    try #require(label.links.count == 1)
+    let bounds = label.links[0].bounds
+    let session = LinkDragSession()
+    session.point = CGPoint(x: bounds.midX, y: bounds.midY)
+    let interaction = label.dragInteraction
+    let items = label.dragInteraction(interaction, itemsForBeginning: session)
+    try #require(items.count == 1)
+    label.dragInteraction(interaction, willAnimateLiftWith: LinkDragAnimator(), session: session)
+    label.layer.displayIfNeeded()
+    let mask = try #require(label.layer.sublayers?.first?.mask)
+
+    label.configure(with: source)
+    #expect((label.layer as CALayer).backgroundColor == UIColor.white.cgColor)
+    #expect(label.layer.sublayers?.first?.mask === mask)
+    #expect(label.layer.contents == nil)
+    label.dragInteraction(interaction, session: session, didEndWith: .copy)
+    #expect(label.layer.sublayers?.first?.mask == nil)
+  }
+}

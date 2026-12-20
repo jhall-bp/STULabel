@@ -1416,19 +1416,28 @@ private:
   void setContents(const LabelTextFrameRenderInfo &renderInfo, CGImage *__nullable image)
   {
     STU_ASSERT(textFrameInfoIsValidForCurrentSize_);
+    // An image can arrive after a drag started, or be shared by labels with different masks.
+    const auto mode = renderInfo.mode == LabelRenderMode::image && params_.alwaysUsesContentSublayer
+                          ? LabelRenderMode::imageInSublayer
+                          : renderInfo.mode;
+    // A redraw can change the backing store without invalidating layout first.
+    if (isRegisteredAsLayerThatMayHaveImage_ &&
+        (mode == LabelRenderMode::drawInCAContext || mode == LabelRenderMode::tiledSublayer)) {
+      clearContent();
+    }
     hasContent_ = true;
     imageFormat_ = renderInfo.imageFormat;
     contentHasBackgroundColor_ = renderInfo.shouldDrawBackgroundColor;
     contentBoundsInTextFrame_ = renderInfo.bounds;
     contentMayBeClipped_ = renderInfo.mayBeClipped;
-    if (renderInfo.mode <= LabelRenderMode::image) {
+    if (mode <= LabelRenderMode::image) {
       if (contentLayer_) {
         removeContentLayer();
       }
-      renderMode_ = renderInfo.mode;
+      renderMode_ = mode;
       setContentsGravity(textFrameInfo_.horizontalAlignment, textFrameInfo_.verticalAlignment);
     }
-    if (renderInfo.mode == LabelRenderMode::drawInCAContext) {
+    if (mode == LabelRenderMode::drawInCAContext) {
       STU_DEBUG_ASSERT(!image);
       setHasBackgroundColor(!contentHasBackgroundColor_);
       if (renderInfo.isOpaque != layerIsOpaque_) {
@@ -1439,7 +1448,7 @@ private:
         setContentsImageFormat(self, renderInfo.imageFormat);
       }
       super_display();
-    } else if (renderInfo.mode != LabelRenderMode::tiledSublayer) {
+    } else if (mode != LabelRenderMode::tiledSublayer) {
       RC<CGImage> createdImage;
       if (!image && textFrame_) {
         image_ = createLabelTextFrameImage(textFrame_, renderInfo, params_, nullptr);
@@ -1449,12 +1458,12 @@ private:
         registerAsLabelLayerThatHasImage();
       }
       STU_DEBUG_ASSERT(image != nullptr);
-      if (renderInfo.mode == LabelRenderMode::image) {
+      if (mode == LabelRenderMode::image) {
         setHasBackgroundColor(!contentHasBackgroundColor_);
         self.contents = (__bridge id)image;
         contentsIsNotNil_ = true;
       } else {
-        STU_ASSERT(renderInfo.mode == LabelRenderMode::imageInSublayer);
+        STU_ASSERT(mode == LabelRenderMode::imageInSublayer);
         setContentLayerContents((__bridge id)image);
       }
     } else {
@@ -1645,7 +1654,9 @@ private:
       }
     }
     contentLayer_.frame = contentFrame;
-    setHasBackgroundColor(!contentHasBackgroundColor_ || contentFrame.size.width < params_.size().width ||
+    // The drag mask also hides any background baked into a prerendered image.
+    setHasBackgroundColor(!contentHasBackgroundColor_ || params_.alwaysUsesContentSublayer ||
+                          contentFrame.size.width < params_.size().width ||
                           contentFrame.size.height < params_.size().height);
   }
 

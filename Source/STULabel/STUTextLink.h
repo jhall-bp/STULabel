@@ -31,7 +31,7 @@ STU_EXPORT
 
 /// An immutable array of @c STUTextLink objects.
 ///
-/// In @c STUTextLinkArray instances created by a @c STUTextFrame or @c STUTextLabel(Layer)
+/// In @c STUTextLinkArray instances created by a @c STUTextFrame or @c STULabel(Layer)
 /// the @c rangeInTruncatedString and @c rangeInOriginalString string ranges of the links are all
 /// non-empty, the @c rangeInTruncatedString of the links are non-overlapping and the links are
 /// sorted in increasing order of @c rangeInTruncatedString.start.
@@ -49,7 +49,7 @@ STU_EXPORT
                                  maxDistance:(CGFloat)maxDistance NS_SWIFT_NAME(link(closestTo:maxDistance:));
 
 /// Returns the first link with the specified attribute value whose @c rangeInOriginalString
-/// overlaps with the specified @c rangeInOrsiginalString and whose @c rangeInTruncatedString
+/// overlaps with the specified @c rangeInOriginalString and whose @c rangeInTruncatedString
 /// overlaps with the specified @c rangeInTruncatedString. If no link is found whose
 /// @c rangeInTruncatedString overlaps with the specified @c rangeInTruncatedString, the first
 /// link that satisfies the other two criteria is returned, or @c nil, if there is no such link.
@@ -61,7 +61,7 @@ STU_EXPORT
 ///
 /// Equivalent to
 /// @code
-///   link(matchingAttributeValue: link.linkAttributeValue,
+///   link(matchingAttributeValue: link.linkAttribute,
 ///        rangeInOriginalString: link.rangeInOriginalString,
 ///        rangeInTruncatedString: link.rangeInTruncatedString)
 /// @endcode

@@ -1441,6 +1441,13 @@ static NSURL *__nullable urlLinkAttribute(STUTextLink *__unsafe_unretained link)
   return [self.stu_displayedLinks linkClosestToPoint:point maxDistance:_linkTouchAreaExtensionRadius];
 }
 
+// A link delegate can synchronously redraw the label. Don't use the old link's
+// ranges or geometry with the newly displayed frame.
+static STUTextLink *linkAfterDelegateCallback(STULabel *label, STUTextLink *link)
+{
+  return label->_bits.isEnabled ? [label.stu_displayedLinks linkMatchingLink:link] : nil;
+}
+
 - (BOOL)canBecomeFirstResponder
 {
   return YES;
@@ -1465,14 +1472,16 @@ static NSURL *__nullable urlLinkAttribute(STUTextLink *__unsafe_unretained link)
     return [super touchesBegan:touches withEvent:event]; // Could happen if self.isMultipleTouchEnabled.
   UITouch *const touch = touches.anyObject;
   const CGPoint point = [touch locationInView:self];
-  STUTextLink *const link = [self stu_interactiveLinkAtPoint:point];
+  STUTextLink *link = [self stu_interactiveLinkAtPoint:point];
   if (!link)
     return [super touchesBegan:touches withEvent:event];
-  STULabelOverlayStyle *const style = _bits.delegateRespondsToOverlayStyleForActiveLink
-                                          ? [_delegate label:self
-                                                overlayStyleForActiveLink:link
-                                                              withDefault:_activeLinkOverlayStyle]
-                                          : _activeLinkOverlayStyle;
+  STULabelOverlayStyle *style = _activeLinkOverlayStyle;
+  if (_bits.delegateRespondsToOverlayStyleForActiveLink) {
+    style = [_delegate label:self overlayStyleForActiveLink:link withDefault:style];
+    link = linkAfterDelegateCallback(self, link);
+    if (!link)
+      return [super touchesBegan:touches withEvent:event];
+  }
   _currentTouch = touch;
   _activeLink = link;
   _activeLinkContentOrigin = _contentBounds.origin;
@@ -1572,13 +1581,16 @@ static void setAssociatedLink(id object, STUTextLink *__nullable link)
 {
   if (!_bits.isEnabled || !_bits.delegateRespondsToContextMenuConfigurationForLink)
     return nil;
-  STUTextLink *const link = [self stu_interactiveLinkAtPoint:location];
+  STUTextLink *link = [self stu_interactiveLinkAtPoint:location];
   if (!link || [_ghostingMaskLayer hasGhostedLink:link])
     return nil;
   UIContextMenuConfiguration *const configuration = [_delegate label:self
                                      contextMenuConfigurationForLink:link
                                                           atLocation:location];
   if (configuration) {
+    link = linkAfterDelegateCallback(self, link);
+    if (!link)
+      return nil;
     setAssociatedLink(configuration, link);
     if (STULabelDisplayedText *const document = self.stu_displayedLinkDocument) {
       [[self stu_textInteractionCreatingIfNeeded:true] stu_selectLink:link inDocument:document forMenu:configuration];
@@ -1658,22 +1670,28 @@ static void setDragInteractionEnabled(STULabel *self, bool enabled)
 
 - (NSArray<UIDragItem *> *)stu_dragItemsForPoint:(CGPoint)point session:(nullable id<UIDragSession>)session
 {
-  STUTextLink *const link =
-      self.activeLink ?: [self stu_interactiveLinkAtPoint:point];
+  STUTextLink *link = self.activeLink ?: [self stu_interactiveLinkAtPoint:point];
   if (!link)
-    return nil;
+    return @[];
   if ([_ghostingMaskLayer hasGhostedLink:link])
-    return nil;
+    return @[];
 
   const id<STULabelDelegate> delegate = _delegate;
-  if (_bits.delegateRespondsToLinkCanBeDragged && ![delegate label:self link:link canBeDraggedFromPoint:point]) {
-    return nil;
+  if (_bits.delegateRespondsToLinkCanBeDragged) {
+    if (![delegate label:self link:link canBeDraggedFromPoint:point])
+      return @[];
+    link = linkAfterDelegateCallback(self, link);
+    if (!link || delegate != _delegate)
+      return @[];
   }
   UIDragItem *dragItem = nil;
   if (_bits.delegateRespondsToDragItemForLink) {
     dragItem = [delegate label:self dragItemForLink:link];
     if (!dragItem)
-      return nil;
+      return @[];
+    link = linkAfterDelegateCallback(self, link);
+    if (!link)
+      return @[];
   }
   if (!dragItem || !dragItem.previewProvider) {
     NSURL *const url = urlLinkAttribute(link);
@@ -1685,7 +1703,7 @@ static void setDragInteractionEnabled(STULabel *self, bool enabled)
     }
     if (!dragItem) {
       if (!url && !image)
-        return nil;
+        return @[];
       dragItem = [[UIDragItem alloc] initWithItemProvider:[[NSItemProvider alloc] initWithObject:url ?: image]];
     }
     if (!dragItem.previewProvider) {

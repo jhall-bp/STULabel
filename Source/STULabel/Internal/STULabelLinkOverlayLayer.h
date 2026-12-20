@@ -7,7 +7,7 @@
 /// The bounds are always CGRectZero, but the shape extends beyond the bounds.
 @interface STULabelLinkOverlayLayer : STUShapeLayerWithNullDefaultActions
 
-/// The layer's initial `hidden` value is false.
+/// Starts hidden so the first appearance can fade in.
 - (null_unspecified instancetype)initWithStyle:(nonnull STULabelOverlayStyle *)style
                                           link:(nonnull STUTextLink *)link NS_DESIGNATED_INITIALIZER;
 

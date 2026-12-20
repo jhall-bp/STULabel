@@ -61,13 +61,13 @@ static STU_INLINE Class stuTextLinkClass()
   return value;
 }
 
-static STUTextLink *__nonnull STUTextLinkCreateCreate(__unsafe_unretained id attributeValue,
-                                                      Range<Int32> rangeInOriginalString,
-                                                      Range<Int32> rangeInTruncatedString,
-                                                      ArrayRef<const TextLineSpan> spans,
-                                                      ArrayRef<const TextFrameLine> lines,
-                                                      TextFrameOrigin origin,
-                                                      const TextFrameScaleAndDisplayScale &scaleFactors)
+static STUTextLink *__nonnull STUTextLinkCreate(__unsafe_unretained id attributeValue,
+                                                Range<Int32> rangeInOriginalString,
+                                                Range<Int32> rangeInTruncatedString,
+                                                ArrayRef<const TextLineSpan> spans,
+                                                ArrayRef<const TextFrameLine> lines,
+                                                TextFrameOrigin origin,
+                                                const TextFrameScaleAndDisplayScale &scaleFactors)
     NS_RETURNS_RETAINED
 {
   auto *const link =
@@ -293,13 +293,13 @@ STUTextLinkArrayWithTextFrameOrigin *__nonnull STUTextLinkArrayCreateWithTextFra
       rangeInOriginalString.end = style->stringIndex();
     }
 
-    STUTextLink *const link = STUTextLinkCreateCreate(linkValue,
-                                                      rangeInOriginalString,
-                                                      rangeInTruncatedString,
-                                                      spans,
-                                                      textFrame.lines(),
-                                                      TextFrameOrigin{frameOrigin},
-                                                      scaleFactors);
+    STUTextLink *const link = STUTextLinkCreate(linkValue,
+                                                rangeInOriginalString,
+                                                rangeInTruncatedString,
+                                                spans,
+                                                textFrame.lines(),
+                                                TextFrameOrigin{frameOrigin},
+                                                scaleFactors);
     const stu_label::Rect bounds = STUTextRectArrayGetBounds(link);
 
     links[linkIndex] = link;
