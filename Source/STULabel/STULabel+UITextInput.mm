@@ -310,9 +310,9 @@ static STULabelDisplayedText *textInputDocument(STULabel *self)
   STULabelTextInteraction *const interaction = [self stu_textInteractionCreatingIfNeeded:false];
   if (STULabelDisplayedText *const published = interaction.stu_document)
     return published;
-  // A caller can query layout before first display, or enable selection on an already drawn label.
+  // A caller can query layout before first display.
   STULabelDisplayedText *const document = self.stu_displayedLinkDocument ?:
-      [[STULabelDisplayedText alloc] initWithLabel:self textFrame:self.textFrame];
+      [[STULabelDisplayedText alloc] initWithLabel:self textFrame:[self.layer stu_temporaryTextFrame]];
   if (self.isSelectable)
     interaction.stu_document = document;
   return document;
@@ -430,13 +430,20 @@ static void forEachSelectionRect(STULabelDisplayedText *document, NSRange range,
     Range<Int32> covered{};
     Range<Float64> horizontal{};
     bool rtl = false;
-    const auto emit = [&] {
-      if (covered.isEmpty())
-        return;
-      const CGRect rect = CGRectMake(bounds.origin.x + horizontal.start * scales.textFrameScale, bounds.origin.y,
-                                     (horizontal.end - horizontal.start) * scales.textFrameScale, bounds.size.height);
-      body(rect, rtl ? NSWritingDirectionRightToLeft : NSWritingDirectionLeftToRight,
-           covered.contains(selected.start), covered.contains(selected.end - 1));
+    const Range<Int32> lineRange = line.rangeInTruncatedString;
+    bool needsStart = lineRange.contains(selected.start);
+    bool needsEnd = lineRange.contains(selected.end - 1);
+    const auto emit = [&](Range<Float64> x, bool rightToLeft, bool containsStart, bool containsEnd) {
+      needsStart &= !containsStart;
+      needsEnd &= !containsEnd;
+      const CGRect rect = CGRectMake(bounds.origin.x + x.start * scales.textFrameScale, bounds.origin.y,
+                                     (x.end - x.start) * scales.textFrameScale, bounds.size.height);
+      body(rect, rightToLeft ? NSWritingDirectionRightToLeft : NSWritingDirectionLeftToRight,
+           containsStart, containsEnd);
+    };
+    const auto emitCovered = [&] {
+      if (!covered.isEmpty())
+        emit(horizontal, rtl, covered.contains(selected.start), covered.contains(selected.end - 1));
     };
     const auto append = [&](Range<Int32> characters, Range<Float64> x, bool rightToLeft) {
       characters = characters.intersection(selected);
@@ -447,7 +454,7 @@ static void forEachSelectionRect(STULabelDisplayedText *document, NSRange range,
         covered = covered.convexHull(characters);
         horizontal = horizontal.convexHull(x);
       } else {
-        emit();
+        emitCovered();
         covered = characters;
         horizontal = {x.start, max(x.start, x.end)};
         rtl = rightToLeft;
@@ -475,7 +482,22 @@ static void forEachSelectionRect(STULabelDisplayedText *document, NSRange range,
     }
     if (!lineRTL)
       append(whitespace, {line.width, line.width}, false);
-    emit();
+    emitCovered();
+    if (STU_UNLIKELY(needsStart || needsEnd)) {
+      // Core Text may include a bidi control in a run's source range but omit it
+      // from the glyph indices. A partial selection can then miss a handle.
+      // Recover just that endpoint at the run's leading edge, without painting a glyph.
+      line.forEachStyledGlyphSpan(none, [&](const StyledGlyphSpan &span, const TextStyle &, Range<Float64> x) {
+        const auto characters = span.rangeInTruncatedString();
+        const bool start = needsStart && characters.contains(selected.start);
+        const bool end = needsEnd && characters.contains(selected.end - 1);
+        if (start || end) {
+          const bool rightToLeft = span.writingDirection() == STUWritingDirectionRightToLeft;
+          const Float64 edge = rightToLeft ? x.end : x.start;
+          emit({edge, edge}, rightToLeft, start, end);
+        }
+      });
+    }
     if (firstLineOnly)
       break;
   }
@@ -846,7 +868,7 @@ struct TextInputTokenizerQuery {
   __weak STULabel *_label;
   UITextInteraction *_interaction;
   __weak UIContextMenuConfiguration *_selectionMenu;
-  bool _publishingDocument;
+  STULabelDisplayedText *_pendingDocument;
 }
 
 - (instancetype)initWithLabel:(STULabel *)label
@@ -876,22 +898,35 @@ struct TextInputTokenizerQuery {
 - (void)stu_textDidDisplay
 {
   STULabel *const label = _label;
-  if (!label || _publishingDocument)
+  if (!label)
     return;
   if (!_stu_selection && !label.isSelectable) {
     _stu_document = nil;
     return;
   }
 
-  STULabelDisplayedText *const old = _stu_document;
+  STULabelDisplayedText *const old = _pendingDocument ?: _stu_document;
   STULabelDisplayedText *const linked = label.stu_displayedLinkDocument;
-  STUTextFrame *const frame = linked.textFrame ?: label.textFrame;
+  STUTextFrame *const frame = linked.textFrame ?: [label.layer stu_temporaryTextFrame];
   if (old.textFrame == frame && old.displayScale == label.layer.contentsScale && (!linked || linked == old)) {
     [old moveToOrigin:label.textFrameOrigin];
     return;
   }
 
   STULabelDisplayedText *const next = linked ?: [[STULabelDisplayedText alloc] initWithLabel:label textFrame:frame];
+  // A delegate may redraw synchronously and then prepare yet another layout. Keep the
+  // latest actual display until the current pair of callbacks has finished.
+  if (_pendingDocument) {
+    _pendingDocument = next;
+    return;
+  }
+  [self stu_publishDocument:next];
+}
+
+- (void)stu_publishDocument:(STULabelDisplayedText *)next
+{
+  STULabelDisplayedText *const old = _stu_document;
+  STUTextFrame *const frame = next.textFrame;
   if (old.textFrame == frame) {
     // Caret coordinates are relative to each line and survive view placement changes.
     next->_carets = std::move(old->_carets);
@@ -899,45 +934,52 @@ struct TextInputTokenizerQuery {
     return;
   }
 
-  id<UITextInputDelegate> const delegate = _stu_inputDelegate;
-  const bool textChanged = old && (delegate || _stu_selection) &&
+  const bool textChanged = old && (_stu_inputDelegate || _stu_selection) &&
       (old.length != next.length || ![old.string isEqualToString:next.string]);
   STULabelTextInputRange *const selection = textChanged ? nil : selectableRange(_stu_selection, frame);
-  const bool selectionChanged = _stu_selection != selection;
+  // Clipping a temporary selection still leaves it owned by the same menu.
+  [self stu_commitDocument:next selection:selection menu:_selectionMenu textChanged:textChanged];
+}
+
+- (void)stu_commitDocument:(STULabelDisplayedText *)document
+                 selection:(STULabelTextInputRange *)selection
+                      menu:(UIContextMenuConfiguration *)menu
+               textChanged:(bool)textChanged
+{
+  STULabel *const label = _label;
+  const bool selectionChanged = _stu_selection != selection && ![_stu_selection isEqual:selection];
+  id<UITextInputDelegate> const delegate = textChanged || selectionChanged ? _stu_inputDelegate : nil;
+  const bool outermost = !_pendingDocument;
+  if (outermost)
+    _pendingDocument = document;
 
   // Queries in will-change callbacks must see the complete old presentation.
-  _publishingDocument = true;
   if (textChanged)
     [delegate textWillChange:label];
   if (selectionChanged)
     [delegate selectionWillChange:label];
-  _stu_document = next;
+  _stu_document = selection || label.isSelectable ? document : nil;
   _stu_selection = selection;
-  // Clipping a temporary selection still leaves it owned by the same menu.
-  if (!selection)
-    _selectionMenu = nil;
+  _selectionMenu = selection ? menu : nil;
   if (textChanged)
     [delegate textDidChange:label];
   if (selectionChanged)
     [delegate selectionDidChange:label];
-  _publishingDocument = false;
-  if (!_stu_selection && !label.isSelectable)
-    _stu_document = nil;
+  if (outermost) {
+    while (_pendingDocument != document && (_stu_selection || label.isSelectable)) {
+      document = _pendingDocument;
+      [self stu_publishDocument:document];
+    }
+    _pendingDocument = nil;
+  }
 }
 
 - (void)stu_setSelection:(STULabelTextInputRange *)selection
              inDocument:(STULabelDisplayedText *)document
                    menu:(UIContextMenuConfiguration *)menu
 {
-  STULabel *const label = _label;
   selection = selectableRange(selection, document.textFrame);
-  const bool changed = _stu_selection != selection && ![_stu_selection isEqual:selection];
-  id<UITextInputDelegate> const delegate = changed ? _stu_inputDelegate : nil;
-  [delegate selectionWillChange:label];
-  _stu_selection = selection;
-  _selectionMenu = selection ? menu : nil;
-  _stu_document = selection || label.isSelectable ? document : nil;
-  [delegate selectionDidChange:label];
+  [self stu_commitDocument:document selection:selection menu:menu textChanged:false];
 }
 
 - (void)stu_selectLink:(STUTextLink *)link

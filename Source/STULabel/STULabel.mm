@@ -970,7 +970,7 @@ static STULabelBaselinesLayoutGuide *baselinesLayoutGuide(STULabel *__unsafe_unr
 - (STUTextFrameAccessibilityElement *)accessibilityElement
 {
   if (!_textFrameAccessibilityElement) {
-    STUTextFrame *const textFrame = [_layer stu_textFrameForAccessibility];
+    STUTextFrame *const textFrame = [_layer stu_temporaryTextFrame];
     const size_t threshold = _accessibilityElementParagraphSeparationCharacterThreshold;
     bool separateParagraphs = threshold <= 1;
     if (threshold > 1 && threshold < maxValue<Int32>) {
@@ -1985,6 +1985,9 @@ static UIDragPreviewParameters *textPreviewParameters(STUTextRectArray *rects, C
   if (selectable) {
     _bits.isSelectable = true;
     UITextInteraction *const interaction = self.textInteraction;
+    // Capture the visible text before a layout query can replace it with a pending frame.
+    if (!_textInteraction.stu_document && _layer.stu_hasDisplayedContent)
+      [_textInteraction stu_textDidDisplay];
     [self addInteraction:interaction];
     // STULabel handles links through the responder touch methods. Delaying ended touches in the
     // text interaction can otherwise make a failed selection gesture interfere with a link tap.

@@ -991,6 +991,8 @@ public:
         text, origin, TextFrameScaleAndDisplayScale{text, displayScale});
   }
 
+  bool hasDisplayedContent() const { return hasContent_; }
+
   STUTextFrame *textFrameForDisplayedLinks(STUTextLinkArray *links)
   {
     return hasContent_ && links == links_ ? temporaryTextFrame() : nil;
@@ -2651,7 +2653,12 @@ STU_REENABLE_CLANG_WARNING
   return impl.textFrameForDisplayedLinks(links);
 }
 
-- (STUTextFrame *)stu_textFrameForAccessibility
+- (bool)stu_hasDisplayedContent
+{
+  return impl.hasDisplayedContent();
+}
+
+- (STUTextFrame *)stu_temporaryTextFrame
 {
   return impl.temporaryTextFrame();
 }

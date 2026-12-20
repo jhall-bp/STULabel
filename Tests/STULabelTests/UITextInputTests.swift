@@ -10,11 +10,13 @@ private final class TextInputDelegateRecorder: NSObject, UITextInputDelegate {
   var selectionDidChangeCount = 0
   var textWillChangeCount = 0
   var textDidChangeCount = 0
+  var onSelectionWillChange: (() -> Void)?
   var onTextWillChange: ((any UITextInput) -> Void)?
   var onTextDidChange: ((any UITextInput) -> Void)?
 
   func selectionWillChange(_ textInput: (any UITextInput)?) {
     selectionWillChangeCount += 1
+    onSelectionWillChange?()
   }
 
   func selectionDidChange(_ textInput: (any UITextInput)?) {
@@ -35,10 +37,11 @@ private final class TextInputDelegateRecorder: NSObject, UITextInputDelegate {
     }
   }
 
-  @available(iOS 18.4, *)
+  #if !targetEnvironment(macCatalyst)
   func conversationContext(
     _ context: UIConversationContext?, didChange textInput: (any UITextInput)?
   ) {}
+  #endif
 }
 
 private final class ContextMenuDelegateRecorder: NSObject, STULabelDelegate {
@@ -320,7 +323,8 @@ struct UITextInputTests {
     #expect(input.caretRect(for: moved) == input.caretRect(for: empty))
     #expect(tokenizer.isPosition(empty, atBoundary: .line, inDirection: forward))
     #expect(tokenizer.isPosition(empty, atBoundary: .line, inDirection: backward))
-    input.selectedTextRange = try #require(input.textRange(from: empty, to: empty))
+    let emptyRange = try #require(input.textRange(from: empty, to: empty))
+    input.selectedTextRange = emptyRange
     label.selectionAffinity = .backward
     let afterBreak = try #require(input.selectedTextRange).end
     #expect(input.caretRect(for: afterBreak) == input.caretRect(for: empty))
@@ -481,6 +485,27 @@ struct UITextInputTests {
     #expect(selection.containsStart && selection.containsEnd)
     #expect(selection.rect.width == 0 && selection.rect.height > 0)
     #expect(input.firstRect(for: range) == selection.rect)
+  }
+
+  @Test(arguments: ["\u{202B}", "\u{202E}", "\u{2067}"])
+  func selectionHandlesAtDirectionalControls(opener: String) throws {
+    let closer = opener == "\u{2067}" ? "\u{2069}" : "\u{202C}"
+    let input: any UITextInput = label(with: "A" + opener + "xyz" + closer + "b",
+                                     size: CGSize(width: 240, height: 80))
+    for indices in [0..<2, 1..<2, 1..<3, 4..<6, 5..<6, 5..<7] {
+      let start = try #require(input.position(from: input.beginningOfDocument, offset: indices.lowerBound))
+      let end = try #require(input.position(from: input.beginningOfDocument, offset: indices.upperBound))
+      let range = try #require(input.textRange(from: start, to: end))
+      let rects = input.selectionRects(for: range)
+      #expect(rects.filter(\.containsStart).count == 1)
+      #expect(rects.filter(\.containsEnd).count == 1)
+      if opener == "\u{202E}", indices.count == 1 {
+        let rect = try #require(rects.first?.rect)
+        #expect(rect.width == 0 && rect.height > 0)
+        #expect(input.firstRect(for: range) == rect)
+        #expect(abs(rect.midX - input.caretRect(for: end).midX) < 0.001)
+      }
+    }
   }
 
   @Test
@@ -1013,7 +1038,8 @@ struct UITextInputTests {
       #expect(caret.start == startOfSecondLine)
       #expect(caret.end == startOfSecondLine)
 
-      input.selectedTextRange = try #require(input.textRange(from: beforeEnd, to: startOfSecondLine))
+      let rangeAcrossLines = try #require(input.textRange(from: beforeEnd, to: startOfSecondLine))
+      input.selectedTextRange = rangeAcrossLines
       label.selectionAffinity = .backward
       let selection = try #require(input.selectedTextRange)
       #expect(selection.start == beforeEnd)
@@ -1051,7 +1077,7 @@ struct UITextInputTests {
     }
   }
 
-  @Test
+  @Test(.disabled(if: ProcessInfo.processInfo.isMacCatalystApp, "This test clears the general pasteboard."))
   func `Visible truncation is the only copyable text`() throws {
     let label = label(
       with: "abcdefghijklmnopqrst",
@@ -1082,7 +1108,7 @@ struct UITextInputTests {
     #expect(pasteboard.hasStrings)
   }
 
-  @Test
+  @Test(.disabled(if: ProcessInfo.processInfo.isMacCatalystApp, "This test clears the general pasteboard."))
   func `Copy expands selected attachments without changing the text input range`() throws {
     let attachment = STUTextAttachment(
       width: 10, ascent: 8, descent: 2, leading: 0,
@@ -1114,7 +1140,8 @@ struct UITextInputTests {
     #expect(pasteboard.hasStrings)
     let changeCount = pasteboard.changeCount
     let afterDecoration = try #require(input.position(from: end, offset: 1))
-    input.selectedTextRange = try #require(input.textRange(from: end, to: afterDecoration))
+    let decorationRange = try #require(input.textRange(from: end, to: afterDecoration))
+    input.selectedTextRange = decorationRange
     label.copy(nil)
     #expect(pasteboard.changeCount == changeCount)
   }
@@ -1190,7 +1217,8 @@ struct UITextInputTests {
       let range = label.links[i].rangeInTruncatedString
       let start = try #require(input.position(from: input.beginningOfDocument, offset: range.location))
       let end = try #require(input.position(from: start, offset: range.length))
-      input.selectedTextRange = try #require(input.textRange(from: start, to: end))
+      let linkRange = try #require(input.textRange(from: start, to: end))
+      input.selectedTextRange = linkRange
       #expect(input.selectedTextRange == nil)
     }
 
@@ -1199,10 +1227,12 @@ struct UITextInputTests {
     let start = try #require(input.position(from: input.beginningOfDocument, offset: finalLink.location))
     let bracket = try #require(input.position(from: start, offset: 1))
     let end = try #require(input.position(from: bracket, offset: 1))
-    input.selectedTextRange = try #require(input.textRange(from: bracket, to: end))
+    let bracketRange = try #require(input.textRange(from: bracket, to: end))
+    input.selectedTextRange = bracketRange
     label.selectionAffinity = .backward
     let backwardEnd = try #require(input.selectedTextRange?.end)
-    input.selectedTextRange = try #require(input.textRange(from: start, to: backwardEnd))
+    let backwardRange = try #require(input.textRange(from: start, to: backwardEnd))
+    input.selectedTextRange = backwardRange
     #expect(input.selectedTextRange.flatMap { input.text(in: $0) } == "]")
     #expect(label.selectionAffinity == .backward)
   }
@@ -1217,7 +1247,8 @@ struct UITextInputTests {
     let input: any UITextInput = label
     let end = input.endOfDocument
     let start = try #require(input.position(from: end, offset: -token.length))
-    input.selectedTextRange = try #require(input.textRange(from: start, to: end))
+    let tokenRange = try #require(input.textRange(from: start, to: end))
+    input.selectedTextRange = tokenRange
     #expect(input.selectedTextRange.flatMap { input.text(in: $0) } == "[more]")
 
     let recorder = TextInputDelegateRecorder()
@@ -1314,6 +1345,72 @@ struct UITextInputTests {
     #expect(recorder.selectionWillChangeCount == 1)
     #expect(recorder.selectionDidChangeCount == 1)
     #expect(input.selectedTextRange == nil)
+  }
+
+  @Test(arguments: [false, true], [false, true])
+  func enablingSelectionAfterDisplayCapturesVisibleText(link: Bool, release: Bool) throws {
+    let label = STULabel(frame: CGRect(x: 0, y: 0, width: 300, height: 80))
+    label.releasesTextFrameAfterRendering = release
+    label.attributedText = NSAttributedString(
+      string: "visible", attributes: link ? [.link: "link"] : [:])
+    label.layer.display()
+    label.isSelectable = true
+    label.text = "replacement"
+    _ = label.textFrame
+
+    let input: any UITextInput = label
+    let visible = try #require(documentRange(for: input))
+    #expect(input.text(in: visible) == "visible")
+    label.layer.display()
+    let updated = try #require(documentRange(for: input))
+    #expect(input.text(in: updated) == "replacement")
+  }
+
+  @Test(arguments: [false, true])
+  func redrawDuringTextChange(duringWillChange: Bool) throws {
+    let label = label(with: "first", size: CGSize(width: 200, height: 50))
+    let input: any UITextInput = label
+    let recorder = TextInputDelegateRecorder()
+    var texts = [String]()
+    func record(_ input: any UITextInput, willChange: Bool) {
+      texts.append(documentRange(for: input).flatMap { input.text(in: $0) } ?? "")
+      if willChange == duringWillChange && texts.count <= 2 {
+        label.text = "third"
+        label.layer.display()
+        label.text = "pending"
+        _ = label.textFrame
+      }
+    }
+    recorder.onTextWillChange = { record($0, willChange: true) }
+    recorder.onTextDidChange = { record($0, willChange: false) }
+    input.inputDelegate = recorder
+    input.selectedTextRange = documentRange(for: input)
+    label.text = "second"
+    label.layer.display()
+
+    #expect(texts == ["first", "second", "second", "third"])
+    let visible = try #require(documentRange(for: input))
+    #expect(input.text(in: visible) == "third")
+    #expect(input.selectedTextRange == nil)
+  }
+
+  @Test
+  func redrawDuringSelectionWillChange() throws {
+    let label = label(with: "first", size: CGSize(width: 200, height: 50))
+    let input: any UITextInput = label
+    let recorder = TextInputDelegateRecorder()
+    recorder.onSelectionWillChange = {
+      recorder.onSelectionWillChange = nil
+      label.text = "new"
+      label.layer.display()
+    }
+    input.inputDelegate = recorder
+    input.selectedTextRange = documentRange(for: input)
+
+    let visible = try #require(documentRange(for: input))
+    #expect(input.text(in: visible) == "new")
+    #expect(input.selectedTextRange == nil)
+    #expect(recorder.selectionWillChangeCount == recorder.selectionDidChangeCount)
   }
 
   @Test
@@ -1668,7 +1765,7 @@ struct UITextInputTests {
     #expect(label.selectedTextRange == nil)
   }
 
-  @Test(arguments: [false, true])
+  @Test(.requiresWindow, arguments: [false, true])
   func menuPreviewsUseTheDisplayedLinkUntilRedraw(selectable: Bool) throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 240, height: 70))
     let label = STULabel(frame: window.bounds)
