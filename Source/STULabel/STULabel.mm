@@ -236,7 +236,7 @@ public:
 } // namespace stu_label
 
 /// The topAnchor is positioned at the Y-coordinate of the first baseline, and
-/// the bottomAchor is positioned at the Y-coordinate of the last baseline.
+/// the bottomAnchor is positioned at the Y-coordinate of the last baseline.
 @interface STULabelBaselinesLayoutGuide : UILayoutGuide
 @end
 @implementation STULabelBaselinesLayoutGuide {
@@ -1079,11 +1079,9 @@ STU_INLINE UIContentSizeCategory preferredContentSizeCategory(UIView *self)
     return;
 
   _bits.adjustsFontForContentSizeCategory = value;
+  _contentSizeCategory = nil;
   if (value) {
-    _contentSizeCategory = nil;
     [self updateFontsForCurrentTraits];
-  } else {
-    _contentSizeCategory = nil;
   }
 }
 
@@ -1118,9 +1116,9 @@ static_assert((int)UIUserInterfaceLayoutDirectionRightToLeft == (int)STUWritingD
     _contentSizeCategory = newCategory;
     _fontLegibilityWeight = traits.legibilityWeight;
     if (![newCategory isEqualToString:traits.preferredContentSizeCategory]) {
-      traits = [UITraitCollection traitCollectionWithTraitsFromCollections:@[
-        traits, [UITraitCollection traitCollectionWithPreferredContentSizeCategory:newCategory]
-      ]];
+      traits = [traits traitCollectionByModifyingTraits:^(id<UIMutableTraits> mutableTraits) {
+        mutableTraits.preferredContentSizeCategory = newCategory;
+      }];
     }
     if (STULabelLayerIsAttributed(_layer)) {
       if (NSAttributedString *const text = _layer.attributedText) {

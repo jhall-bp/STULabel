@@ -240,10 +240,15 @@ public:
     STU_CHECK(traitCollection != nil);
     if ([traitCollection_ isEqual:traitCollection])
       return;
-    // Existing plain text keeps its effective font until the owner opts into scaling or assigns
-    // new content. Preserve that font before resetting the resolver for the new environment.
-    if (string_ && !fontIsExplicit_ && !font_ && defaultFont_) {
-      font_ = defaultFont_;
+    if (!fontIsExplicit_) {
+      if (stringIsEmpty_) {
+        // No existing text needs the old default, even if its attributes are cached.
+        font_ = nil;
+        cachedAttributesDictionary_ = nil;
+      } else if (string_ && !font_) {
+        // Keep the effective font of existing plain text until scaling or replacement.
+        font_ = defaultFont().unretained;
+      }
     }
     traitCollection_ = [traitCollection copy];
     defaultFont_ = nil;
@@ -506,6 +511,8 @@ public:
   }
   void setTextColor(UIColor *__unsafe_unretained textColor)
   {
+    if (!textColor)
+      textColor = defaultTextColor().unretained;
     if (textColor == textColor_)
       return;
     textColor_ = textColor;
@@ -559,7 +566,8 @@ public:
 private:
   void setAttributedText(NSAttributedString *__unsafe_unretained attributedString, bool fontIsExplicit)
   {
-    if (attributedString == attributedString_ && (attributedString || stringIsEmpty_))
+    // The same immutable input can replace edits that have not yet been materialized.
+    if (attributedString == attributedString_ && (attributedString || stringIsEmpty_) && !invalidatedStringAttributes_)
       return;
     attributedString_ = [attributedString copy];
     stringIsEmpty_ = attributedString_ == nil || attributedString_.length == 0;
@@ -659,41 +667,27 @@ private:
       cachedAttributesDictionary_ = [attributedString_ attributesAtIndex:0 effectiveRange:nullptr];
     } else if (!stringIsEmpty_) {
       NSMutableAttributedString *const attributedString = [attributedString_ mutableCopy];
-      [attributedString
-          enumerateAttributesInRange:NSRange{0, attributedString_.length}
-                             options:NSAttributedStringEnumerationLongestEffectiveRangeNotRequired
-                          usingBlock:^(NSDictionary<NSAttributedStringKey, id> *const __unsafe_unretained attributes,
-                                       NSRange range,
-                                       BOOL *) {
-                            if (invalidatedAttributes & InvalidatedStringAttributes::font) {
-                              [attributedString addAttribute:NSFontAttributeName value:font_ range:range];
-                            }
-                            if (invalidatedAttributes & InvalidatedStringAttributes::textColor) {
-                              if (textColor_) {
-                                [attributedString addAttribute:NSForegroundColorAttributeName
-                                                         value:textColor_
-                                                         range:range];
-                              } else {
-                                [attributedString removeAttribute:NSForegroundColorAttributeName range:range];
-                              }
-                            }
-                            if (invalidatedAttributes & InvalidatedStringAttributes::textAlignment) {
-                              NSParagraphStyle *const style = [attributes objectForKey:NSParagraphStyleAttributeName];
-                              if (style) {
-                                if (style.alignment != textAlignment) {
-                                  NSMutableParagraphStyle *const mutableStyle = [style mutableCopy];
-                                  mutableStyle.alignment = textAlignment;
-                                  [attributedString addAttribute:NSParagraphStyleAttributeName
-                                                           value:mutableStyle
-                                                           range:range];
-                                }
-                              } else if (defaultParaStyle) {
-                                [attributedString addAttribute:NSParagraphStyleAttributeName
-                                                         value:defaultParaStyle
-                                                         range:range];
-                              }
-                            }
-                          }];
+      const NSRange fullRange{0, attributedString.length};
+      if (invalidatedAttributes & InvalidatedStringAttributes::font) {
+        [attributedString addAttribute:NSFontAttributeName value:font_ range:fullRange];
+      }
+      if (invalidatedAttributes & InvalidatedStringAttributes::textColor) {
+        [attributedString addAttribute:NSForegroundColorAttributeName value:textColor_ range:fullRange];
+      }
+      if (invalidatedAttributes & InvalidatedStringAttributes::textAlignment) {
+        [attributedString_ enumerateAttribute:NSParagraphStyleAttributeName
+                                      inRange:fullRange
+                                      options:0
+                                   usingBlock:^(NSParagraphStyle *style, NSRange range, BOOL *) {
+          if (style && style.alignment != textAlignment) {
+            NSMutableParagraphStyle *const copy = [style mutableCopy];
+            copy.alignment = textAlignment;
+            [attributedString addAttribute:NSParagraphStyleAttributeName value:copy range:range];
+          } else if (!style && defaultParaStyle) {
+            [attributedString addAttribute:NSParagraphStyleAttributeName value:defaultParaStyle range:range];
+          }
+        }];
+      }
       attributedString_ = [attributedString copy];
       addMissingDefaultTextAttributes();
     }

@@ -29,6 +29,72 @@ nonisolated private final class RenderingObservations: @unchecked Sendable {
 
 @MainActor
 struct RenderingStateTests {
+  @Test(arguments: ["", nil] as [String?], [false, true])
+  func changingTraitsWhileEmptyDiscardsTheCachedDefaultFont(
+    emptyText: String?, resetFont: Bool
+  ) throws {
+    let layer = STULabelLayer()
+    layer.renderingTraitCollection = UITraitCollection { $0.preferredContentSizeCategory = .small }
+    layer.text = "Old"
+    let old = try #require(layer.attributedText.attribute(.font, at: 0, effectiveRange: nil) as? UIFont)
+
+    layer.text = emptyText
+    if resetFont { layer.font = nil }
+    layer.renderingTraitCollection = UITraitCollection {
+      $0.preferredContentSizeCategory = .accessibilityExtraLarge
+      #if targetEnvironment(macCatalyst)
+      // Category changes alone can leave the preferred body font unchanged on Mac.
+      $0.legibilityWeight = .bold
+      #endif
+    }
+
+    let expected = UIFont.preferredFont(forTextStyle: .body, compatibleWith: layer.renderingTraitCollection)
+    try #require(old != expected)
+    #expect(layer.font == expected)
+    layer.text = "Replacement"
+    let actual = layer.attributedText.attribute(.font, at: 0, effectiveRange: nil) as? UIFont
+    #expect(actual == expected)
+  }
+
+  @Test(arguments: [false, true])
+  func reassigningTheOriginalTextReplacesStyleEdits(afterReadingCache: Bool) {
+    let layer = STULabelLayer()
+    let font = UIFont.systemFont(ofSize: 20)
+    let text = NSAttributedString(string: "Original", attributes: [.font: font, .foregroundColor: UIColor.red])
+    layer.attributedText = text
+    layer.font = .systemFont(ofSize: 42)
+    layer.textColor = .blue
+    layer.textAlignment = .right
+    if afterReadingCache { _ = layer.attributedText }
+    layer.attributedText = text
+
+    #expect(layer.font == font)
+    #expect(layer.textColor == .red)
+    #expect(layer.textAlignment == .natural)
+    #expect(layer.attributedText == text)
+  }
+
+  @Test
+  func resettingAnAttributedColorPreservesParagraphStyles() throws {
+    let layer = STULabelLayer()
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.headIndent = 7
+    let input = NSMutableAttributedString(string: "A\nB", attributes: [.foregroundColor: UIColor.red])
+    input.addAttributes([.paragraphStyle: paragraph, .foregroundColor: UIColor.blue], range: NSRange(2..<3))
+    layer.attributedText = input
+    layer.textColor = nil
+    layer.textAlignment = .center
+    let output = try #require(layer.attributedText)
+    #expect(layer.textColor == .label)
+    for i in [0, 2] {
+      #expect(output.attribute(.foregroundColor, at: i, effectiveRange: nil) as? UIColor == .label)
+      let style = try #require(output.attribute(.paragraphStyle, at: i, effectiveRange: nil) as? NSParagraphStyle)
+      #expect(style.alignment == .center)
+      #expect(style.headIndent == (i == 0 ? 0 : 7))
+    }
+    #expect(paragraph.alignment == .natural)
+  }
+
   @Test(arguments: [false, true])
   func clearingTextWorksAcrossRepresentations(afterReadingCache: Bool) {
     let layer = STULabelLayer()
@@ -123,7 +189,7 @@ struct RenderingStateTests {
     #expect(draws.allSatisfy { $0.scale == 3 })
   }
 
-  @Test
+  @Test(.requiresWindow)
   func linkPreviewDrawingKeepsTheSourceEnvironment() throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 240, height: 120))
     let controller = UIViewController()

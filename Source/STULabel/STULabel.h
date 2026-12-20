@@ -95,18 +95,20 @@ STU_EXPORT
 ///
 /// The default value is false.
 ///
-/// If this property is set to true, the label will scale both the font returned by the @c font
-/// property and any font in the @c attributedString. However, it can only scale "preferred" fonts,
-/// i.e. those fonts e.g. obtained from @c UIFont.preferredFont(forTextStyle:), and fonts created
-/// using @c UIFontMetrics. The default label font uses @c UIFontTextStyleBody and will be scaled.
+/// Enabling this property adjusts the current font and the fonts in @c attributedText immediately.
+/// Subsequent assignments preserve explicit fonts until the category or legibility weight changes.
+/// Use fonts compatible with the label's current traits when assigning new content.
 ///
-/// @note This property has no effect on versions of iOS before 10.0.
+/// The label can adjust preferred fonts and fonts created using @c UIFontMetrics.
+/// The default label font uses @c UIFontTextStyleBody and will be scaled.
 ///
 /// Since font changes usually require changes to the label size, the automatic font adjustment
 /// by the label is only really practical when using Auto Layout.
 ///
 @property (nonatomic) BOOL adjustsFontForContentSizeCategory;
 
+/// Applies the text frame options while preserving the label's @c defaultTextAlignment.
+/// Pass nil to restore the default label options.
 - (void)setTextFrameOptions:(nullable STUTextFrameOptions *)options;
 
 @property (nonatomic) STUTextLayoutMode textLayoutMode;
@@ -120,7 +122,7 @@ STU_EXPORT
 /// Default value: @c .end
 @property (nonatomic) STULastLineTruncationMode lastLineTruncationMode;
 
-/// If the label's last line is truncated, this string will be inserted into into the text at the
+/// If the label's last line is truncated, this string will be inserted into the text at the
 /// point where the truncation starts.
 ///
 /// If this string is nil or empty, an ellipsis '…' character will be used as the truncation token.
@@ -275,7 +277,7 @@ STU_EXPORT
 @interface STULabel () <UIDragInteractionDelegate, UIContextMenuInteractionDelegate>
 
 /// Creates a targeted preview for a link, suitable for use with custom drag and context menu interactions.
-/// @param link The link to create targeted preview for.
+/// @param link The link to create a targeted preview for.
 /// @param dragItem The drag item
 - (nullable UITargetedDragPreview *)targetedPreviewForLink:(STUTextLink *)link dragItem:(nullable UIDragItem *)dragItem;
 
@@ -379,7 +381,7 @@ typedef void (^STULabelLinkObserverBlock)(STULabel *__nullable label,
                          link:(STUTextLink *)link
                      observer:(nullable STULabelLinkObserverBlock)observerBlock NS_DESIGNATED_INITIALIZER;
 
-/// A weak reference to the label for which the this observer was created.
+/// A weak reference to the label for which this observer was created.
 @property (nonatomic, readonly, weak, nullable) STULabel *label;
 
 /// The current form of the link, which may be null if the link is currently not contained in the
