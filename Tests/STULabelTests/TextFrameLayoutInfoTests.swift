@@ -362,6 +362,58 @@ struct TextFrameLayoutInfoTests {
   }
 
   @Test
+  func emptySubrangesPreserveTheirOriginalPosition() {
+    let text = NSAttributedString(
+      string: "Ab\nCd", attributes: [.font: UIFont.systemFont(ofSize: 18)])
+    let shaped = STUShapedString(text)
+    let size = CGSize(width: 200, height: 90)
+    let options = STUTextFrameOptions { $0.minimumTextScaleFactor = 0.5 }
+    for location in 0...text.length {
+      let range = NSRange(location: location, length: 0)
+      let frame = STUTextFrame(
+        shaped, stringRange: range, size: size, displayScale: 2, options: options)
+      #expect(frame.rangeInOriginalString == range)
+      #expect(frame.originalAttributedString == text)
+      #expect(frame.truncatedAttributedString.length == 0)
+      #expect(frame.lines.isEmpty)
+      #expect(frame.paragraphs.isEmpty)
+      #expect(frame.indices.isEmpty)
+      #expect(frame.rangeInOriginalString(for: frame.indices) == range)
+      #expect(frame.size == size)
+    }
+  }
+
+  @Test
+  func subrangeStartingInAStyleFromThePreviousParagraph() {
+    let text = NSMutableAttributedString(
+      string: "Ab\nCdef", attributes: [.font: UIFont.systemFont(ofSize: 18)])
+    text.addAttribute(.foregroundColor, value: UIColor.red, range: NSRange(5..<7))
+    let shaped = STUShapedString(text)
+    let size = CGSize(width: 200, height: 90)
+    for range in [NSRange(3..<5), NSRange(4..<7), NSRange(3..<7)] {
+      let frame = STUTextFrame(shaped, stringRange: range, size: size, displayScale: 2)
+      #expect(frame.truncatedAttributedString == text.attributedSubstring(from: range))
+      #expect(frame.lines.count == 1)
+      #expect(
+        frame.paragraphs.first?.excisedRangeInOriginalString
+          == NSRange(location: range.upperBound, length: 0))
+      #expect(frame.rangeInOriginalString(for: frame.indices) == range)
+      #expect(!frame.imageBounds(frameOrigin: .zero).isEmpty)
+    }
+  }
+
+  @Test
+  func subrangeStartingBetweenCRAndLF() {
+    let shaped = STUShapedString(
+      NSAttributedString(string: "B\r\nCd", attributes: [.font: UIFont.systemFont(ofSize: 18)]))
+    let frame = STUTextFrame(
+      shaped, stringRange: NSRange(2..<3), size: CGSize(width: 26, height: 21), displayScale: 2)
+    #expect(frame.truncatedAttributedString.string == "\n")
+    #expect(frame.paragraphs.first?.paragraphTerminatorInOriginalStringUTF16Length == 1)
+    #expect(frame.rangeInOriginalString(for: frame.indices) == NSRange(2..<3))
+  }
+
+  @Test
   func `Empty text frame`() {
     let tf = STUTextFrame(
       STUShapedString.empty(withDefaultBaseWritingDirection: .leftToRight),
