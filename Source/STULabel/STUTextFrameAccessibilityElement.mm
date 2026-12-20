@@ -263,7 +263,11 @@ static ActivationPoint findActivationPoint(const ArrayRef<const TextLineSpan> sp
     Range<Int> r = sign_cast(Range{stringRange});
     if (isLineTerminator(params.string[r.end - 1])) {
       r.end = params.string.indexOfEndOfLastCodePointWhere(r, isNotIgnorableAndNotWhitespace);
-      stringRange.length = sign_cast(r.end) - stringRange.location;
+      const NSUInteger length = sign_cast(r.end) - stringRange.location;
+      if (mutableAttributedSubstring) {
+        [mutableAttributedSubstring deleteCharactersInRange:NSRange{length, stringRange.length - length}];
+      }
+      stringRange.length = length;
     }
   }
   if (stringRange.length == 0)
@@ -352,12 +356,11 @@ static ActivationPoint findActivationPoint(const ArrayRef<const TextLineSpan> sp
       // simulator to conserve resources in automated UI tests.
       _uiLabel = [[UILabel alloc] init];
       _uiLabel.attributedText = label;
-      _accessibilityLabelIsAttributed = true;
-      _accessibilityLabel = _uiLabel.accessibilityAttributedLabel;
-    } else {
-      _accessibilityLabelIsAttributed = true;
-      _accessibilityLabel = label;
+      // UIKit can return nil, e.g. in a hostless Catalyst process.
+      label = _uiLabel.accessibilityAttributedLabel ?: label;
     }
+    _accessibilityLabelIsAttributed = true;
+    _accessibilityLabel = label;
   } else { // attachment
     UIAccessibilityTraits traits = attachment.accessibilityTraits;
     if (!(traits & (UIAccessibilityTraitStaticText | UIAccessibilityTraitButton))) {
@@ -677,7 +680,7 @@ static void addElementsForRangeThatMayContainLinks(
   }
 
   const UInt index = array.count;
-  NSMutableAttributedString *__block mutableSubtring = nil;
+  NSMutableAttributedString *__block mutableSubstring = nil;
   [params.attributedString
       enumerateAttribute:NSLinkAttributeName
                  inRange:stringRange
@@ -687,24 +690,24 @@ static void addElementsForRangeThatMayContainLinks(
                   return;
                 if (STUTextFrameAccessibilitySubelement *const linkElement =
                         [[STUTextFrameAccessibilityRotorLinkElement alloc] initWithParams:params
-                                                                                                   stringRange:linkRange
-                                                                                    mutableAttributedSubstring:nil
-                                                                                                     linkCount:1
-                                                                                                 fullRangeLink:linkValue
-                                                                                           fullRangeAttachment:nil]) {
+                                                                             stringRange:linkRange
+                                                              mutableAttributedSubstring:nil
+                                                                               linkCount:1
+                                                                           fullRangeLink:linkValue
+                                                                     fullRangeAttachment:nil]) {
                   [array addObject:linkElement];
                   return;
                 }
-                if (!mutableSubtring) {
-                  mutableSubtring = [[NSMutableAttributedString alloc]
+                if (!mutableSubstring) {
+                  mutableSubstring = [[NSMutableAttributedString alloc]
                       initWithAttributedString:[params.attributedString attributedSubstringFromRange:stringRange]];
                 }
-                [mutableSubtring removeAttribute:NSLinkAttributeName range:Range{linkRange} - stringRange.location];
+                [mutableSubstring removeAttribute:NSLinkAttributeName range:Range{linkRange} - stringRange.location];
               }];
   const UInt linkCount = array.count - index;
   auto *const textElement = [[STUTextFrameAccessibilitySubelement alloc] initWithParams:params
                                                                             stringRange:stringRange
-                                                             mutableAttributedSubstring:mutableSubtring
+                                                             mutableAttributedSubstring:mutableSubstring
                                                                               linkCount:linkCount
                                                                           fullRangeLink:nil
                                                                     fullRangeAttachment:nil];

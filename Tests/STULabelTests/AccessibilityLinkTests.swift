@@ -60,6 +60,27 @@ struct AccessibilityLinkTests {
   }
 
   @Test
+  func omittedRotorLinkPreservesTrimmedLabel() throws {
+    let label = STULabel(frame: CGRect(x: 0, y: 0, width: 240, height: 100))
+    label.maximumNumberOfLines = 0
+    label.accessibilityElementSeparatesLinkElements = false
+    let text = NSMutableAttributedString(string: "Visit here \n")
+    text.addAttribute(.link, value: "visible", range: NSRange(6..<10))
+    text.addAttribute(.link, value: "newline", range: NSRange(11..<12))
+    label.attributedText = text
+    label.layer.display()
+    let element = try #require(firstAccessibilitySubelement(of: label.accessibilityElement))
+    #expect(element.accessibilityLabel == "Visit here")
+    let rotor = try #require(element.accessibilityCustomRotors?.first)
+    let predicate = UIAccessibilityCustomRotorSearchPredicate()
+    predicate.searchDirection = .next
+    let first = try #require(rotor.itemSearchBlock(predicate))
+    #expect((first.targetElement as? UIAccessibilityElement)?.accessibilityLabel == "here")
+    predicate.currentItem = first
+    #expect(rotor.itemSearchBlock(predicate) == nil)
+  }
+
+  @Test
   func paragraphSeparationCountsGraphemesInTheRepresentedText() {
     let label = STULabel(frame: CGRect(x: 0, y: 0, width: 300, height: 100))
     label.maximumNumberOfLines = 0
