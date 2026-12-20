@@ -359,60 +359,50 @@ static Rect<Float64> calculateLineImageBoundsUsingExistingGlyphBounds(const Text
   }
   const TextFlags flagsMask = (consistentShadowInfo ? TextFlags{} : TextFlags::hasBackground) |
                               (hasConsistentStroke ? TextFlags{} : TextFlags::hasStroke) |
-                              (hasConsistentShadow ? TextFlags{} : TextFlags::hasShadow) | TextFlags::hasUnderline |
+                              (hasConsistentShadow ? TextFlags{} : TextFlags::hasShadow) |
                               TextFlags::hasStrikethrough;
-
   if (effectiveLineFlags & flagsMask) {
-    const auto flagsMaskWithoutHasUnderline = flagsMask ^ TextFlags::hasUnderline;
-    if (effectiveLineFlags & flagsMaskWithoutHasUnderline) {
-      line.forEachStyledGlyphSpan(
-          (flagsMask ^ TextFlags::hasUnderline),
-          context.styleOverride,
-          [&](const StyledGlyphSpan &span, const TextStyle &style, const Range<Float64> x) {
-            const TextStyle::StrokeInfo *const strokeInfo = hasConsistentStroke ? nil : style.strokeInfo();
-            const TextStyle::ShadowInfo *const shadowInfo = hasConsistentShadow ? nil : style.shadowInfo();
-            const bool useRunBounds = strokeInfo || shadowInfo;
-            Rect<Float64> r;
-            if (!useRunBounds) {
-              r = bounds;
+    line.forEachStyledGlyphSpan(
+        flagsMask,
+        context.styleOverride,
+        [&](const StyledGlyphSpan &span, const TextStyle &style, const Range<Float64> x) {
+          const TextStyle::ShadowInfo *const shadowInfo = hasConsistentShadow ? nil : style.shadowInfo();
+          // A run-specific shadow surrounds the stroked glyphs, even with a uniform stroke.
+          const auto *const strokeInfo = hasConsistentStroke && !shadowInfo ? nil : style.strokeInfo();
+          const bool useRunBounds = strokeInfo || shadowInfo;
+          Rect<Float64> r;
+          if (!useRunBounds) {
+            r = bounds;
+          } else {
+            if (!style.hasAttachment()) {
+              r = span.glyphSpan.imageBounds(context.glyphBoundsCache);
+              r.x += span.ctLineXOffset;
             } else {
-              if (!style.hasAttachment()) {
-                r = span.glyphSpan.imageBounds(context.glyphBoundsCache);
-                r.x += span.ctLineXOffset;
-              } else {
-                r = getTextAttachmentRunImageBoundsLLO(x, style.baselineOffset(), style.attachmentInfo()->attribute);
-              }
+              r = getTextAttachmentRunImageBoundsLLO(x, style.baselineOffset(), style.attachmentInfo()->attribute);
             }
-            if (strokeInfo) {
-              r = boundsEnlargedByStroke(r, *strokeInfo);
+          }
+          if (strokeInfo) {
+            r = boundsEnlargedByStroke(r, *strokeInfo);
+          }
+          if (style.flags() & TextFlags::hasStrikethrough) {
+            r = lloBoundsEnlargedByStrikethrough(r, span, style, x, context.displayScale, context.fontInfoCache);
+          }
+          if (shadowInfo) {
+            r = lloBoundsEnlargedByShadow(r, *shadowInfo);
+          }
+          if (!consistentShadowInfo && !(context.drawingMode & STUTextFrameDrawOnlyForeground)) {
+            if (const TextStyle::BackgroundInfo *const bgInfo = style.backgroundInfo()) {
+              r = lloBoundsEnlargedByRunBackground(r, line, *bgInfo, x, context.displayScale);
             }
-            if (style.flags() & TextFlags::hasStrikethrough) {
-              r = lloBoundsEnlargedByStrikethrough(r, span, style, x, context.displayScale, context.fontInfoCache);
+          }
+          if (!r.isEmpty()) {
+            if (!useRunBounds) {
+              bounds = r;
+            } else {
+              bounds = r.convexHull(bounds);
             }
-            if (shadowInfo) {
-              r = lloBoundsEnlargedByShadow(r, *shadowInfo);
-            }
-            if (!consistentShadowInfo && !(context.drawingMode & STUTextFrameDrawOnlyForeground)) {
-              if (const TextStyle::BackgroundInfo *const bgInfo = style.backgroundInfo()) {
-                r = lloBoundsEnlargedByRunBackground(r, line, *bgInfo, x, context.displayScale);
-              }
-            }
-            if (!r.isEmpty()) {
-              if (!useRunBounds) {
-                bounds = r;
-              } else {
-                bounds = r.convexHull(bounds);
-              }
-            }
-          });
-    }
-    if (effectiveLineFlags & TextFlags::hasUnderline) {
-      const auto r =
-          Underlines::imageBoundsLLO(line, context.styleOverride, context.displayScale, context.fontInfoCache);
-      if (!r.x.isEmpty()) {
-        bounds = bounds.convexHull(r);
-      }
-    }
+          }
+        });
   }
   if (consistentShadowInfo) {
     bounds = lloBoundsEnlargedByShadow(bounds, *consistentShadowInfo);
@@ -423,6 +413,14 @@ static Rect<Float64> calculateLineImageBoundsUsingExistingGlyphBounds(const Text
                                     bounds = lloBoundsEnlargedByRunBackground(
                                         bounds, line, *style.backgroundInfo(), x, context.displayScale);
                                   });
+    }
+  }
+  // Underline bounds already include their shadows. Add them after the shared glyph shadow.
+  if (effectiveLineFlags & TextFlags::hasUnderline) {
+    const auto r =
+        Underlines::imageBoundsLLO(line, context.styleOverride, context.displayScale, context.fontInfoCache);
+    if (!r.x.isEmpty()) {
+      bounds = bounds.convexHull(r);
     }
   }
   if (bounds.x.start == Rect<Float64>::infinitelyEmpty().x.start) {

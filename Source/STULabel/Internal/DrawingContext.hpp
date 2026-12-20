@@ -235,8 +235,7 @@ public:
                                             | TextFlags::hasBackground
                                             | TextFlags::hasUnderline
                                             | TextFlags::hasStroke
-                                            | TextFlags::hasShadow
-                                            | TextFlags::hasStroke;
+                                            | TextFlags::hasShadow;
     if (!options) {
       directGlyphDrawingFlags_nonHighlighted = directGlyphDrawingFlags;
       directGlyphDrawingFlags_highlighted = directGlyphDrawingFlags;

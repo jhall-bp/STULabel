@@ -75,6 +75,34 @@ struct TextFrameHighlightingTests {
   }
 
   @Test
+  func highlightingPreservesBaselineOffsets() throws {
+    let strike = NSAttributedString(
+      string: "Raised", attributes: [.font: font, .strikethroughStyle: NSUnderlineStyle.single.rawValue])
+    let size = CGSize(width: 18, height: 12)
+    let icon = STUImageTextAttachment(
+      image: createImage(size, scale: displayScale, backgroundColor: .blue, .rgb) { _ in },
+      imageSize: size, verticalOffset: 0,
+      padding: .zero, leading: 0, stringRepresentation: nil)
+    for text in [strike, NSAttributedString(stu_attachment: icon)] {
+      let raised = NSMutableAttributedString(attributedString: text)
+      raised.addAttributes([.baselineOffset: 8, .foregroundColor: UIColor.red],
+                           range: NSRange(location: 0, length: raised.length))
+      let frame = textFrame(raised)
+      let style = STUTextHighlightStyle { $0.textColor = .red }
+      let options = STUTextFrame.DrawingOptions()
+      options.highlightStyle = style
+      let bounds = frame.imageBounds(frameOrigin: .zero, options: options)
+      let expected = frame.imageBounds(frameOrigin: .zero)
+      #expect(abs(bounds.minY - expected.minY) < 0.001)
+      #expect(abs(bounds.maxY - expected.maxY) < 0.001)
+      if text !== strike {
+        let highlighted = try #require(image(frame, nil, (frame.indices, style)).pngData())
+        #expect(highlighted == image(frame).pngData())
+      }
+    }
+  }
+
+  @Test
   func highlightedBackgroundDrawsBothFillAndBorder() throws {
     let frame = textFrame("Highlight")
     let style = STUTextHighlightStyle { builder in

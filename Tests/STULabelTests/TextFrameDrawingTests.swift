@@ -11,6 +11,31 @@ struct TextFrameDrawingTests {
   let displayScale: CGFloat = 2
 
   @Test
+  func multilineBackgroundClampsNegativeRadiusAndBorderButPreservesInsets() throws {
+    let background = STUBackgroundAttribute {
+      $0.color = .blue
+      $0.cornerRadius = -4
+      $0.borderColor = .red
+      $0.borderWidth = -2
+      $0.edgeInsets.left = -1
+    }
+    #expect(background.cornerRadius == 0)
+    #expect(background.borderWidth == 0)
+    #expect(background.edgeInsets.left == -1)
+
+    let text = NSAttributedString(
+      string: "Headline\nNext",
+      attributes: [.font: UIFont.systemFont(ofSize: 18), .stuBackground: background])
+    let size = CGSize(width: 220, height: 100)
+    let frame = STUTextFrame(STUShapedString(text), size: size, displayScale: 1)
+    try #require(frame.lines.count == 2)
+    let image = stu_createCGImage(size: size) { context in
+      frame.draw(in: context, contextBaseCTM_d: 1, pixelAlignBaselines: true)
+    }
+    #expect(image != nil)
+  }
+
+  @Test
   func backgroundTranslationDoesNotDependOnPixelAlignment() throws {
     let frame = STUTextFrame(
       STUShapedString(NSAttributedString(
@@ -253,21 +278,5 @@ struct TextFrameDrawingTests {
     let pdfImage = UIImage(cgImage: pdfCGImage, scale: 1, orientation: .up)
 
     assertSnapshot(of: pdfImage, as: .image(perceptualPrecision: 0.99))
-
-    // TODO: Replicate this behaviour
-
-    //    let pdfPath = pathRelativeToCurrentSourceDir(
-    //                    "ReferenceImages/TextFrameDrawingTests/testDrawingIntoPDFContext.pdf")
-    //    let referencePDFPage = CGPDFDocument(URL(fileURLWithPath: pdfPath) as CFURL)!
-    //                            .page(at: 1)!
-    //    let referencePDFCGImage = stu_createCGImage(size: size, scale: -20,
-    //                                                backgroundColor: UIColor.white.cgColor,
-    //                                                STUCGImageFormat(.grayscale, [.withoutAlphaChannel]),
-    //                                                { context in
-    //                                                  context.drawPDFPage(referencePDFPage)
-    //                                                })!
-    //    let referencePDFImage = UIImage(cgImage: referencePDFCGImage, scale: 1, orientation: .up)
-
-    //    self.checkSnapshotImage(pdfImage, referenceImage: referencePDFImage)
   }
 }
