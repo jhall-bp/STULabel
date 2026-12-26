@@ -243,24 +243,6 @@ private:
 };
 
 template <NSStringRefBufferKind kind, typename Predicate>
-  requires (isCallable<Predicate, bool(Int index, Char16)>)
-STU_INLINE Int indexOfFirstUTF16CharWhereImpl(const NSStringRef &string, const Range<Int> range, Predicate &&predicate)
-{
-  STU_DEBUG_ASSERT(range.start < range.end);
-  STU_ASSUME(range.start < range.end);
-  typename NSStringRefBuffer<kind>::Storage storage;
-  NSStringRefBuffer<kind> buffer{string, range, range.start, storage};
-  Int index;
-  for (;;) {
-    index = buffer.index();
-    const Optional<Char16> optCh = buffer.getUTF16CharAndSkipToNext();
-    if (!optCh || predicate(index, *optCh))
-      break;
-  }
-  return index;
-}
-
-template <NSStringRefBufferKind kind, typename Predicate>
   requires (isCallable<Predicate, bool(Int index, Char32)>)
 STU_INLINE Int indexOfFirstCodePointWhereImpl(const NSStringRef &string, const Range<Int> range, Predicate &&predicate)
 {
@@ -340,16 +322,15 @@ STU_INLINE Int indexOfEndOfLastCodePointWhereImpl(const NSStringRef &string,
 } // namespace detail
 
 STU_NO_INLINE
-Int NSStringRef ::indexOfFirstUTF16CharWhereImpl(Range<Int> range, FunctionRef<bool(Int index, Char16)> predicate) const
+Int NSStringRef::indexOfFirstUTF16CharWhere_noBuffer(Range<Int> range, FunctionRef<bool(Char16)> predicate) const
 {
-  const BufferKind kind = kind_;
-  if (kind == BufferKind::utf16) {
-    return detail::indexOfFirstUTF16CharWhereImpl<BufferKind::utf16>(*this, range, predicate);
-  } else if (kind == BufferKind::ascii) {
-    return detail::indexOfFirstUTF16CharWhereImpl<BufferKind::ascii>(*this, range, predicate);
-  } else {
-    return detail::indexOfFirstUTF16CharWhereImpl<BufferKind::none>(*this, range, predicate);
+  using Buffer = detail::NSStringRefBuffer<BufferKind::none>;
+  Buffer::Storage storage;
+  Buffer buffer{*this, range, range.start, storage};
+  while (const auto ch = buffer.getUTF16CharAndSkipToNext()) {
+    if (predicate(*ch)) return buffer.index() - 1;
   }
+  return range.end;
 }
 
 STU_NO_INLINE

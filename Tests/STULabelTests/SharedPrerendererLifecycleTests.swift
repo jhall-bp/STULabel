@@ -21,9 +21,70 @@ private final class SharedPrerenderDisplayDelegate: NSObject, STULabelLayerDeleg
   }
 }
 
+nonisolated private final class PrerendererSubclass: STULabelPrerenderer {
+  let storedObject = NSObject()
+}
+
 @MainActor
 struct SharedPrerendererLifecycleTests {
   private let size = CGSize(width: 240, height: 80)
+
+  @Test
+  func abandoningScheduledWorkReleasesSubclassStorageBeforeTheWorkerRuns() throws {
+    weak var storedObject: NSObject?
+    weak var textAttribute: NSObject?
+    var work: (() -> Void)?
+    autoreleasepool {
+      let renderer = PrerendererSubclass(traitCollection: .current)
+      storedObject = renderer.storedObject
+      let value = NSObject()
+      textAttribute = value
+      renderer.setSize(size, contentInsets: .zero)
+      renderer.attributedText = NSAttributedString(string: "Queued", attributes: [.init("test"): value])
+      renderer.drawingBlock = { _ in Issue.record("Drew an abandoned prerender") }
+      renderer.render(scheduler: { context, run in work = { run(context) } })
+    }
+    #expect(storedObject == nil)
+    let run = try #require(work)
+    run()
+    #expect(textAttribute == nil)
+  }
+
+  @Test(arguments: [false, true])
+  func theLastWaitingLayerKeepsThePrerendererAlive(untilDelivery: Bool) async throws {
+    let first = STULabelLayer()
+    let second = STULabelLayer()
+    let delegate = SharedPrerenderDisplayDelegate()
+    second.labelLayerDelegate = delegate
+    weak var owner: STULabelPrerenderer?
+    var work: (() -> Void)?
+    autoreleasepool {
+      let renderer = STULabelPrerenderer(traitCollection: .current)
+      owner = renderer
+      renderer.setSize(size, contentInsets: .zero)
+      renderer.attributedText = NSAttributedString(string: "Shared")
+      renderer.render(scheduler: { context, run in work = { run(context) } })
+      for layer in [first, second] {
+        layer.displaysAsynchronously = true
+        layer.configure(with: renderer)
+      }
+    }
+    first.text = "Replaced"
+    #expect(owner != nil)
+    if !untilDelivery {
+      second.text = "Also replaced"
+      #expect(owner == nil)
+    }
+    let run = try #require(work)
+    run()
+    await withCheckedContinuation { continuation in
+      DispatchQueue.main.async { continuation.resume() }
+    }
+    #expect(owner == nil)
+    #expect(delegate.displayCount == (untilDelivery ? 1 : 0))
+    #expect(first.text == "Replaced")
+    #expect(second.text == (untilDelivery ? "Shared" : "Also replaced"))
+  }
 
   @Test(arguments: [false, true])
   func displayNotifiesTheCurrentDelegate(prerendered: Bool) {

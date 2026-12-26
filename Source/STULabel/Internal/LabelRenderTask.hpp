@@ -60,14 +60,12 @@ protected:
   : type_{type}
   {}
 
-  bool releaseReferenceAndReturnTrueIfItWasTheLast(Referers referer) {
+  void releaseReference(Referers referer) {
     const auto oldValue = referers_.fetch_and(~referer, std::memory_order_release);
+    STU_DEBUG_ASSERT(oldValue & referer);
     if (oldValue == referer) {
       discard(referers_.load(std::memory_order_acquire));
-      return true;
-    } else {
-      STU_DEBUG_ASSERT(oldValue & referer);
-      return false;
+      destroyAndDeallocate();
     }
   }
 
@@ -92,8 +90,6 @@ protected:
     renderingIsCancelled_.setCancelled();
   }
 
-  void taskStoppedAfterBeingCancelled();
-
 private:
   // Defined in STULabelLayer.mm
   void copyLayoutInfoTo(stu_label::LabelLayer&) const;
@@ -101,7 +97,7 @@ private:
   // Defined in STULabelLayer.mm
   static void finish_onMainThread(void* task);
 
-  void destroyAndDeallocateNonPrerenderTask();
+  void destroyAndDeallocate();
 
 public:
   Type type() const { return type_; }
@@ -211,7 +207,6 @@ class LabelTextShapingAndLayoutAndRenderTask : public LabelLayoutAndRenderTask {
   friend LabelRenderTask;
 protected:
   NSAttributedString* attributedString_{};
-  UIFont* labelDefaultFont_{};
 
   explicit LabelTextShapingAndLayoutAndRenderTask(Type type)
   : LabelLayoutAndRenderTask{type}

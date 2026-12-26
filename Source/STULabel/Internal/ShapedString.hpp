@@ -69,6 +69,7 @@ public:
     STUTextFlags textFlags;
 
     Float32 hyphenationFactor; // in [0, 1]
+    Int32 firstLineTerminatorIndex; // Includes VT, FF, NEL and LS. String length if none.
 
     CGFloat commonLeftIndent; // ≥ 0
     CGFloat commonRightIndent; // ≥ 0

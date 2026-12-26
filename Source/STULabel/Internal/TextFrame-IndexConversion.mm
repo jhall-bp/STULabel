@@ -8,6 +8,13 @@
 
 namespace stu_label {
 
+static STU_INLINE Int32 indexOfLine(const TextFrame &frame, auto startsAfterIndex)
+{
+  if (frame.lineCount == 1) return 0;
+  const auto result = binarySearchFirstIndexWhere(frame.lineStringIndices(), startsAfterIndex);
+  return narrow_cast<Int32>(result.indexOrArrayCount - 1);
+}
+
 TextFrameIndex TextFrame::index(IndexInOriginalString unsignedIndexInOriginalString,
                                 Optional<IndexInTruncationToken> indexInTruncationToken) const
 {
@@ -22,43 +29,27 @@ TextFrameIndex TextFrame::index(IndexInOriginalString unsignedIndexInOriginalStr
     unsignedIndexInOriginalString.value = fullRangeInOriginalString.start;
   }
   const Int32 indexInOriginalString = static_cast<Int32>(unsignedIndexInOriginalString.value);
-  const Int32 lineIndex =
-      narrow_cast<Int32>(binarySearchFirstIndexWhere(lineStringIndices(),
-                                                     [&](const StringStartIndices &si) {
-                                                       return si.startIndexInOriginalString > indexInOriginalString;
-                                                     })
-                             .indexOrArrayCount -
-                         1);
+  const Int32 lineIndex = indexOfLine(*this, [&](const StringStartIndices &line) {
+    return line.startIndexInOriginalString > indexInOriginalString;
+  });
   const Int32 paraIndex = lines()[lineIndex].paragraphIndex;
   const TextFrameParagraph &para = paragraphs()[paraIndex];
   Int32 index;
   if (indexInOriginalString < para.excisedRangeInOriginalString().start) {
     index = para.rangeInTruncatedString.start + (indexInOriginalString - para.rangeInOriginalString.start);
-  } else if (indexInOriginalString >= para.excisedRangeInOriginalString().end &&
-             indexInOriginalString < para.rangeInOriginalString.end) {
-    index = para.rangeInTruncatedString.end + (indexInOriginalString - para.rangeInOriginalString.end);
   } else {
-    if (STU_UNLIKELY(indexInOriginalString >= para.rangeInOriginalString.end)) {
-      STU_ASSERT(indexInOriginalString >= para.excisedRangeInOriginalString().end &&
-                 para.excisedStringRangeIsContinuedInNextParagraph);
-      auto *p = &para + 1;
-      while (indexInOriginalString >= p->rangeInOriginalString.end) {
-        STU_ASSERT(p->excisedStringRangeIsContinuedInNextParagraph);
-        ++p;
+    const auto &last = para.lastParagraphOfExcision();
+    if (indexInOriginalString >= last.excisedRangeInOriginalString().end) {
+      index = last.rangeInTruncatedString.end + (indexInOriginalString - last.rangeInOriginalString.end);
+    } else {
+      index = para.rangeOfTruncationTokenInTruncatedString().start;
+      if (indexInTruncationToken) {
+        index += narrow_cast<Int32>(min(indexInTruncationToken->value, sign_cast(para.truncationTokenLength)));
+      } else if (indexInOriginalString > para.excisedRangeInOriginalString().start) {
+        index += para.truncationTokenLength;
       }
-      if (indexInOriginalString >= p->excisedRangeInOriginalString().end) {
-        index = p->rangeInTruncatedString.end + (indexInOriginalString - p->rangeInOriginalString.end);
-        goto Return;
-      }
-    }
-    index = para.rangeOfTruncationTokenInTruncatedString().start;
-    if (indexInTruncationToken) {
-      index += narrow_cast<Int32>(min(indexInTruncationToken->value, sign_cast(para.truncationTokenLength)));
-    } else if (indexInOriginalString > para.excisedRangeInOriginalString().start) {
-      index += para.truncationTokenLength;
     }
   }
-Return:
   return STUTextFrameIndex{.indexInTruncatedString = sign_cast(index), .lineIndex = sign_cast(lineIndex)};
 }
 
@@ -71,13 +62,9 @@ TextFrameIndex TextFrame::index(IndexInTruncatedString unsignedIndexInTruncatedS
     return TextFrameIndex{};
   }
   const Int32 indexInTruncatedString = static_cast<Int32>(unsignedIndexInTruncatedString.value);
-  const Int32 lineIndex =
-      narrow_cast<Int32>(binarySearchFirstIndexWhere(lineStringIndices(),
-                                                     [&](const StringStartIndices &si) {
-                                                       return si.startIndexInTruncatedString > indexInTruncatedString;
-                                                     })
-                             .indexOrArrayCount -
-                         1);
+  const Int32 lineIndex = indexOfLine(*this, [&](const StringStartIndices &line) {
+    return line.startIndexInTruncatedString > indexInTruncatedString;
+  });
   STU_DEBUG_ASSERT(0 <= lineIndex && lineIndex < lineCount);
   return STUTextFrameIndex{.indexInTruncatedString = sign_cast(indexInTruncatedString),
                            .lineIndex = sign_cast(lineIndex)};
@@ -175,19 +162,12 @@ Range<Int32> TextFrame::rangeInOriginalString(STUTextFrameIndex index,
       indexInOriginalString =
           para.rangeInOriginalString.start + (indexInTruncatedString - para.rangeInTruncatedString.start);
     } else if (indexInTruncatedString >= tokenRange.end) {
-      const TextFrameParagraph *p = &para;
-      while (p->rangeInTruncatedString.end < indexInTruncatedString) {
-        STU_ASSERT(p->excisedStringRangeIsContinuedInNextParagraph);
-        p += 1;
-      }
-      indexInOriginalString = p->rangeInOriginalString.end + (indexInTruncatedString - p->rangeInTruncatedString.end);
+      // The first retained character can share the token's end offset.
+      const auto &p = para.lastParagraphOfExcision();
+      indexInOriginalString = p.rangeInOriginalString.end + (indexInTruncatedString - p.rangeInTruncatedString.end);
     } else {
       const Int32 start = para.excisedRangeInOriginalString().start;
-      const TextFrameParagraph *lastPara = &para;
-      while (lastPara->excisedStringRangeIsContinuedInNextParagraph) {
-        ++lastPara;
-      }
-      const Int32 end = lastPara->excisedRangeInOriginalString().end;
+      const Int32 end = para.lastParagraphOfExcision().excisedRangeInOriginalString().end;
       if (outTokenIndex) {
         *outTokenIndex = TruncationTokenIndex{.indexInToken = indexInTruncatedString - tokenRange.start,
                                               .tokenLength = para.truncationTokenLength,

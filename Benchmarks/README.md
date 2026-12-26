@@ -1,5 +1,11 @@
 # Release text layout measurements
 
+See the [26 December performance review](2026-12-26-performance.md) and its
+[matched Release samples](2026-12-26-performance.json) for prerenderer ownership,
+font adjustment, truncation, hit testing, links and selection. With the
+`STULabel-Release` scheme and test plan selected, run `ReviewBenchmarks/textOperations()`
+and `ReviewBenchmarks/textInteraction()` separately in fresh test processes.
+
 For the December 2026 library review, start with the [regression follow-up](2026-12-13-regression-follow-up.md)
 and [follow-up samples](2026-12-13-regression-follow-up.json). See also the original [per-change measurements](2026-12-13-library-review.md)
 and [raw samples](2026-12-13-library-review.json). Run `ReviewBenchmarks/libraryChanges()`
