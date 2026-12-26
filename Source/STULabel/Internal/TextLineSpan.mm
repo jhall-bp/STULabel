@@ -4,6 +4,8 @@
 
 #import "TextFrame.hpp"
 
+#include <algorithm>
+
 #include "DefineUIntOnCatalystToWorkAroundGlobalNamespacePollution.h"
 
 namespace stu_label {
@@ -39,8 +41,7 @@ struct LineSpanBuffer
   operator TempVector<TextLineSpan>() && { return std::move(spans); }
 };
 
-TempArray<TextLineSpan> TextFrame::lineSpans(STUTextFrameRange range,
-                                             Optional<FunctionRef<bool(const TextStyle &)>> predicate) const
+TempArray<TextLineSpan> TextFrame::lineSpans(STUTextFrameRange range) const
 {
   TextStyleOverride styleOverride{*this, range, nil};
   const Range<Int32> rangeInTruncatedString = styleOverride.drawnRange.rangeInTruncatedString();
@@ -48,29 +49,26 @@ TempArray<TextLineSpan> TextFrame::lineSpans(STUTextFrameRange range,
   for (auto &line : lines()[styleOverride.drawnLineRange]) {
     const auto lineX = line.originX;
     const auto lineWidth = line.width;
-    if (lineWidth > 0) {
+    if (lineWidth <= 0) {
+      if (!rangeInTruncatedString.contains(line.rangeInTruncatedStringIncludingTrailingWhitespace())) continue;
+    } else if (line._tokenCTLine || !rangeInTruncatedString.contains(line.rangeInTruncatedString) ||
+               glyphRuns(line._ctLine).count() != 1) {
       line.forEachStyledGlyphSpan(&styleOverride,
-                                  [&](const StyledGlyphSpan &, const TextStyle &style, Range<Float64> x) {
+                                  [&](const StyledGlyphSpan &, const TextStyle &, Range<Float64> x) {
                                     if (STU_UNLIKELY(x.isEmpty()))
-                                      return;
-                                    if (predicate && !predicate(style))
                                       return;
                                     spans.add(TextLineSpan{.x = {lineX + x.start, lineX + x.end},
                                                            .isLeftEndOfLine = x.start == 0,
                                                            .lineIndex = sign_cast(line.lineIndex),
                                                            .isRightEndOfLine = x.end == lineWidth});
                                   });
-    } else { // lineWidth <= 0
-      const Range<Int32> r = line.rangeInTruncatedStringIncludingTrailingWhitespace();
-      if (!rangeInTruncatedString.contains(r))
-        continue;
-      if (predicate && !predicate(firstNonTokenTextStyleForLineAtIndex(line.lineIndex)))
-        continue;
-      spans.add(TextLineSpan{.x = {lineX, lineX},
-                             .isLeftEndOfLine = true,
-                             .lineIndex = sign_cast(line.lineIndex),
-                             .isRightEndOfLine = true});
+      continue;
     }
+    // An empty line or a single fully selected run already has its exact span.
+    spans.add(TextLineSpan{.x = {lineX, lineX + lineWidth},
+                           .isLeftEndOfLine = true,
+                           .lineIndex = sign_cast(line.lineIndex),
+                           .isRightEndOfLine = true});
   }
   return std::move(spans);
 }
@@ -138,7 +136,8 @@ static TempArray<TaggedStringRange> findTaggedStringRanges(ArrayRef<const TextFr
   }
   TempVector<TaggedStringRange> buffer{MaxInitialCapacity{256}};
   UInt32 tagIndex = 0;
-  for (const TextFrameParagraph &para : paragraphs) {
+  for (auto p = paragraphs.begin(); p < paragraphs.end(); p = p->nextParagraphWithLines()) {
+    const auto &para = *p;
     if (!(tagTextFlagsMask & para.effectiveTextFlags(everyRunFlag, styleOverride))) {
       continue;
     }
@@ -194,7 +193,7 @@ indexOfTaggedRange(Int32 indexInTruncatedString, ArrayRef<const TaggedStringRang
 static TempVector<TextLineSpan> findTaggedLineSpansForRanges(ArrayRef<const TextFrameParagraph> paragraphs,
                                                              Range<Int32> lineIndexRange,
                                                              Optional<TextStyleOverride &> styleOverride,
-                                                             ArrayRef<TaggedStringRange> ranges,
+                                                             ArrayRef<const TaggedStringRange> ranges,
                                                              TextFlags tagStyleFlagMask)
 {
   if (paragraphs.isEmpty() || ranges.isEmpty()) {
@@ -207,7 +206,8 @@ static TempVector<TextLineSpan> findTaggedLineSpansForRanges(ArrayRef<const Text
   const ArrayRef<const TextFrameLine> lines = textFrame.lines();
   LineSpanBuffer buffer;
   Int32 previousTaggedRangeIndex = 0;
-  for (const TextFrameParagraph &para : paragraphs) {
+  for (auto p = paragraphs.begin(); p < paragraphs.end(); p = p->nextParagraphWithLines()) {
+    const auto &para = *p;
     if (!(tagStyleFlagMask & para.effectiveTextFlags(everyRunFlag, styleOverride))) {
       continue;
     }
@@ -217,25 +217,23 @@ static TempVector<TextLineSpan> findTaggedLineSpansForRanges(ArrayRef<const Text
       }
       const auto lineX = line.originX;
       const auto lineWidth = line.width;
-      if (STU_UNLIKELY(lineWidth <= 0)) {
-        // If the line is empty and the line's range in the truncated string including the trailing
-        // whitespace is contained in a single tagged range, we add an empty span.
-        const Int32 taggedRangeIndex =
-            indexOfTaggedRange(line.rangeInTruncatedString.start, ranges, previousTaggedRangeIndex);
-        if (taggedRangeIndex < 0)
+      // A single tagged run covers the whole line. Include trailing
+      // whitespace in this check only when it is the line's entire content.
+      const bool empty = lineWidth <= 0;
+      if (empty || (!styleOverride && !line._tokenCTLine && glyphRuns(line._ctLine).count() == 1)) {
+        const Range<Int32> r = empty ? line.rangeInTruncatedStringIncludingTrailingWhitespace()
+                                     : Range<Int32>{line.rangeInTruncatedString};
+        const Int32 i = indexOfTaggedRange(r.start, ranges, previousTaggedRangeIndex);
+        if (i >= 0 && ranges[i].rangeInTruncatedString.contains(r)) {
+          previousTaggedRangeIndex = i;
+          buffer.add(TextLineSpan{.x = {lineX, lineX + lineWidth},
+                                  .isLeftEndOfLine = true,
+                                  .lineIndex = sign_cast(line.lineIndex),
+                                  .isRightEndOfLine = true,
+                                  .rangeIndex = sign_cast(i)});
           continue;
-        previousTaggedRangeIndex = taggedRangeIndex;
-        const Range<Int32> r = line.rangeInTruncatedStringIncludingTrailingWhitespace();
-        TaggedStringRange &range = ranges[taggedRangeIndex];
-        if (!range.rangeInTruncatedString.contains(r))
-          continue;
-        range.hasSpan = true;
-        buffer.add(TextLineSpan{.x = {lineX, lineX},
-                                .isLeftEndOfLine = true,
-                                .lineIndex = sign_cast(line.lineIndex),
-                                .isRightEndOfLine = true,
-                                .rangeIndex = sign_cast(taggedRangeIndex)});
-        continue;
+        }
+        if (empty) continue;
       }
       line.forEachStyledGlyphSpan(
           styleOverride, [&](const StyledGlyphSpan &span, const TextStyle &style, Range<Float64> x) {
@@ -251,8 +249,6 @@ static TempVector<TextLineSpan> findTaggedLineSpansForRanges(ArrayRef<const Text
             if (taggedRangeIndex < 0)
               return;
             previousTaggedRangeIndex = taggedRangeIndex;
-            TaggedStringRange &range = ranges[taggedRangeIndex];
-            range.hasSpan = true;
             buffer.add(TextLineSpan{.x = {lineX + x.start, lineX + x.end},
                                     .isLeftEndOfLine = x.start == 0,
                                     .lineIndex = sign_cast(line.lineIndex),
@@ -285,13 +281,7 @@ TaggedRangeLineSpans findAndSortTaggedRangeLineSpans(ArrayRef<const TextFrameLin
 
   Int32 spanTagCount = 0;
   if (!spans.isEmpty()) {
-    UInt32 previousTagIndex = maxValue<UInt32>;
-    STU_DISABLE_LOOP_UNROLL
-    for (const auto &range : ranges) {
-      spanTagCount += range.hasSpan && range.tagIndex != previousTagIndex;
-      previousTagIndex = range.tagIndex;
-    }
-    std::sort(spans.begin(), spans.end(), [&](const TextLineSpan &span1, const TextLineSpan &span2) -> bool {
+    const auto precedes = [&](const TextLineSpan &span1, const TextLineSpan &span2) {
       const TaggedStringRange &range1 = ranges[span1.rangeIndex];
       const TaggedStringRange &range2 = ranges[span2.rangeIndex];
       if (range1.tagIndex != range2.tagIndex) {
@@ -301,24 +291,26 @@ TaggedRangeLineSpans findAndSortTaggedRangeLineSpans(ArrayRef<const TextFrameLin
         return span1.lineIndex < span2.lineIndex;
       }
       return span1.x.start < span2.x.start;
-    });
-    if (spans.count() > spanTagCount) { // Fuse spans that have no gap and the same tagIndex.
-      TextLineSpan *last = &spans[0];
-      for (auto &span : spans[{1, $}]) {
-        if (last->lineIndex == span.lineIndex && last->x.end == span.x.start &&
-            ranges[last->rangeIndex].tagIndex == ranges[span.rangeIndex].tagIndex) {
-          last->x.end = span.x.end;
-          last->isRightEndOfLine = span.isRightEndOfLine;
-        } else {
-          ++last;
-          if (last != &span) {
-            *last = span;
-          }
-        }
-      }
-      const Int n = last + 1 - spans.begin();
-      spans.removeLast(spans.count() - n);
+    };
+    // Visual order already groups the tags unless runs have been reordered.
+    if (!std::is_sorted(spans.begin(), spans.end(), precedes)) {
+      std::sort(spans.begin(), spans.end(), precedes);
     }
+    // Count tags as we fuse adjacent spans. A tag's first style may have no visible glyphs.
+    spanTagCount = 1;
+    TextLineSpan *last = &spans[0];
+    for (const auto &span : spans[{1, $}]) {
+      if (ranges[last->rangeIndex].tagIndex != ranges[span.rangeIndex].tagIndex) {
+        ++spanTagCount;
+      } else if (last->lineIndex == span.lineIndex && last->x.end == span.x.start) {
+        last->x.end = span.x.end;
+        last->isRightEndOfLine = span.isRightEndOfLine;
+        continue;
+      }
+      ++last;
+      if (last != &span) *last = span;
+    }
+    spans.removeLast(spans.end() - (last + 1));
   }
   return {.ranges = std::move(ranges), .spans = std::move(spans), .spanTagCount = spanTagCount};
 }

@@ -70,6 +70,24 @@ private final class TextInputSystemActionLabel: STULabel {
 
 @MainActor
 struct UITextInputTests {
+  @Test(arguments: [false, true])
+  func longLineSelectionUsesTheSameVisualLimitsForMovementAndHitTesting(rtl: Bool) throws {
+    let text = String(repeating: rtl ? "א" : "a", count: 96)
+    let input: any UITextInput = label(with: text, size: CGSize(width: 1800, height: 50))
+    let first = input.beginningOfDocument
+    let a = try #require(input.position(from: first, offset: 24))
+    let b = try #require(input.position(from: first, offset: 72))
+    let range = try #require(input.textRange(from: a, to: b))
+    for direction in [UITextLayoutDirection.left, .right] {
+      let edge = try #require(input.position(within: range, farthestIn: direction))
+      let point = CGPoint(x: direction == .left ? -10 : 1810, y: 25)
+      let hit = try #require(input.closestPosition(to: point, within: range))
+      let expected = (direction == .left) != rtl ? 24 : 72
+      #expect(input.offset(from: first, to: edge) == expected)
+      #expect(input.offset(from: first, to: hit) == expected)
+    }
+  }
+
   private func label(
     with attributedText: NSAttributedString,
     size: CGSize,

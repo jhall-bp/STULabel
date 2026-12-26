@@ -25,6 +25,37 @@ struct TextFrameLayoutInfoTests {
   }
 
   @Test
+  func cancellationDuringScalingDiscardsAnIncompleteTrial() {
+    let style = NSMutableParagraphStyle()
+    style.hyphenationFactor = 1
+    let text = NSAttributedString(
+      string: String(repeating: "antidisestablishmentarianism ", count: 18),
+      attributes: [.font: UIFont(name: "HelveticaNeue", size: 18)!, .paragraphStyle: style])
+    let shaped = STUShapedString(text)
+    var flag = STUCancellationFlag()
+    withUnsafeMutablePointer(to: &flag) { pointer in
+      var pass = 0
+      let options = STUTextFrameOptions {
+        $0.minimumTextScaleFactor = 0.4
+        $0.textScaleFactorStepSize = 1 / 128
+        $0.lastLineTruncationMode = .clip
+        $0.lastHyphenationLocationInRangeFinder = { _, range in
+          // Cancel on the first line after the layouter restarts at a new scale.
+          if range.location == 0 {
+            pass += 1
+            if pass == 2 { STUCancellationFlagSetCancelled(pointer) }
+          }
+          return STUHyphenationLocation(index: range.location, hyphen: 45, options: [])
+        }
+      }
+      let frame = STUTextFrame(shaped, size: CGSize(width: 85, height: 400),
+                               displayScale: 2, options: options, cancellationFlag: pointer)
+      #expect(pass == 2)
+      #expect(frame == nil)
+    }
+  }
+
+  @Test
   func pathRectangularityAccountsForPartialAndSeparatedSpans() throws {
     func frame(_ s: String) -> STUTextFrame {
       let text = NSAttributedString(string: s, attributes: [.font: UIFont.systemFont(ofSize: 18)])

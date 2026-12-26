@@ -181,32 +181,22 @@ public:
 
   template <typename Predicate>
     requires (isCallable<Predicate, bool(Char16)>)
-  /// Returns `range.start` if no code point in the range satisfies the predicate.
-  STU_INLINE
-  Int indexOfFirstUTF16CharWhere(Range<Int> range, Predicate&& predicate) const {
-    return indexOfFirstUTF16CharWhere(range, [&](Int index __unused, Char16 ch) {
-                                                return predicate(ch);
-                                              });
-  }
   /// Returns `max(range.start, range.end)` if no UTF-16 char in the range satisfies the predicate.
   STU_INLINE
-  Int indexOfFirstUTF16CharWhere(Range<Int> range,
-                                 FunctionRef<bool(Int index, Char16)> predicate) const
-  {
-    const BufferKind kind = kind_;
+  Int indexOfFirstUTF16CharWhere(Range<Int> range, Predicate&& predicate) const {
     const Int count = this->count();
     STU_PRECONDITION(   0 <= range.start && range.start <= count
                      && 0 <= range.end   && range.end <= count);
-    Int result;
-    if (STU_LIKELY(!range.isEmpty())) {
-      result = indexOfFirstUTF16CharWhereImpl(range, predicate);
-      STU_ASSUME(range.start <= result && result <= range.end);
-    } else {
-      result = range.start;
-    }
-    STU_ASSUME(kind == kind_); discard(kind);
-    STU_ASSUME(count == count_);
-    return result;
+    if (range.isEmpty()) return range.start;
+    // Keep the predicate inline for contiguous storage, including long paragraphs.
+    const auto scan = [&](const auto* chars) {
+      Int i = range.start;
+      while (i < range.end && !predicate(Char16(chars[i]))) ++i;
+      return i;
+    };
+    if (kind_ == BufferKind::ascii) return scan(asciiBuffer());
+    if (kind_ == BufferKind::utf16) return scan(utf16Buffer());
+    return indexOfFirstUTF16CharWhere_noBuffer(range, predicate);
   }
 
   template <typename Predicate>
@@ -316,7 +306,7 @@ private:
 
   void copyUTF16Chars_slowPath(NSRange utf16IndexRange, Char16* out) const;
 
-  Int indexOfFirstUTF16CharWhereImpl(Range<Int> range, FunctionRef<bool(Int, Char16)>) const;
+  Int indexOfFirstUTF16CharWhere_noBuffer(Range<Int>, FunctionRef<bool(Char16)>) const;
 
   Int indexOfFirstCodePointWhereImpl(Range<Int> range, FunctionRef<bool(Int, Char32)>) const;
 

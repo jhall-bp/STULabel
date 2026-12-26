@@ -144,8 +144,7 @@ STUTextFrameCreateWithShapedStringRange(STUShapedString *NS_VALID_UNTIL_END_OF_S
   ThreadLocalArenaAllocator::InitialBuffer<4096> buffer;
   ThreadLocalArenaAllocator alloc{Ref{buffer}};
 
-  TextFrameLayouter layouter{
-      shapedString, Range<Int32>(stringRange), options->_options.defaultTextAlignment, cancellationFlag};
+  TextFrameLayouter layouter{shapedString, Range<Int32>(stringRange), options->_options, cancellationFlag};
   if (layouter.isCancelled())
     return nil;
   layouter.layoutAndScale(frameSize, DisplayScale::create(displayScale), options->_options);
@@ -299,10 +298,11 @@ STUTextFrameCreateWithShapedStringRange(STUShapedString *NS_VALID_UNTIL_END_OF_S
 {
   const TextFrame &tf = textFrameRef(self);
   if (tf.flags & STUTextFrameIsTruncated) {
-    for (const TextFrameParagraph &para : tf.paragraphs().reversed()) {
-      if (para.truncationTokenLength == 0)
-        continue;
-      return para.rangeOfTruncationToken();
+    // Each token belongs to the last line of a visible paragraph.
+    for (Int32 i = tf.lineCount; i > 0;) {
+      const auto &para = tf.paragraphs()[tf.lines()[i - 1].paragraphIndex];
+      if (para.truncationTokenLength) return para.rangeOfTruncationToken();
+      i = para.lineIndexRange().start;
     }
   }
   const TextFrameIndex index = tf.endIndex();
@@ -356,6 +356,7 @@ STUTextFrameCreateWithShapedStringRange(STUShapedString *NS_VALID_UNTIL_END_OF_S
 - (nonnull STUTextLinkArray *)rectsForAllLinksInTruncatedStringWithFrameOrigin:(CGPoint)frameOrigin
 {
   const TextFrame &tf = textFrameRef(self);
+  if (!(tf.flags & STUTextFrameHasLink)) return emptySTUTextLinkArray().unretained;
   return STUTextLinkArrayCreateWithTextFrameOriginAndDisplayScale(
       tf, frameOrigin, TextFrameScaleAndDisplayScale{tf, tf.displayScale});
 }
@@ -363,6 +364,7 @@ STUTextFrameCreateWithShapedStringRange(STUShapedString *NS_VALID_UNTIL_END_OF_S
                                                                   displayScale:(CGFloat)displayScale
 {
   const TextFrame &tf = textFrameRef(self);
+  if (!(tf.flags & STUTextFrameHasLink)) return emptySTUTextLinkArray().unretained;
   return STUTextLinkArrayCreateWithTextFrameOriginAndDisplayScale(
       tf, frameOrigin, TextFrameScaleAndDisplayScale{tf, displayScale});
 }

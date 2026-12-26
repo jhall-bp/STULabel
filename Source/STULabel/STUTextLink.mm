@@ -354,18 +354,35 @@ STUTextLinkArrayWithTextFrameOrigin *__nonnull STUTextLinkArrayCreateWithTextFra
 }
 
 static Optional<Int>
-indexOfLinkClosestToPoint(const STUTextLinkArrayWithOriginalTextFrameOrigin *self, CGPoint point, CGFloat maxDistance)
+indexOfLinkClosestToPoint(const STUTextLinkArrayWithOriginalTextFrameOrigin *__unsafe_unretained self,
+                          CGPoint point,
+                          CGFloat maxDistance)
 {
   if (!(maxDistance >= 0))
     return none;
   const ArrayRef<STUTextLink * __unsafe_unretained> array = links(self);
-  const Range<Int> indexRange = verticalSearchTable(self).indexRange(
-      {narrow_cast<Float32>(point.y - maxDistance), narrow_cast<Float32>(point.y + maxDistance)});
+  const auto table = verticalSearchTable(self);
+  const auto maxYs = table.endValues();
+  const auto minYs = table.startValues();
+  const Float32 y = narrow_cast<Float32>(point.y);
+  Int start = binarySearchFirstIndexWhere(maxYs, [&](Float32 end) { return end >= y; }).indexOrArrayCount;
+
+  // Visit links in their original order to break ties. When several earlier
+  // links are in reach, use the preceding one to bound the backward scan.
+  auto lower = narrow_cast<Float32>(point.y - maxDistance);
+  if (start >= 2 && maxYs[start - 2] >= lower) {
+    --start;
+    const auto hit = STUTextRectArrayFindRectClosestToPoint(array[start], point, maxDistance);
+    if (hit.index != NSNotFound) lower = narrow_cast<Float32>(point.y - hit.distance);
+  }
+  while (start > 0 && maxYs[start - 1] >= lower) --start;
+
   Optional<Int> minIndex = none;
-  for (const Int i : indexRange.iter()) {
+  for (Int i = start; i < array.count() && minYs[i] <= narrow_cast<Float32>(point.y + maxDistance); ++i) {
     const STUIndexAndDistance r = STUTextRectArrayFindRectClosestToPoint(array[i], point, maxDistance);
     if (r.index == NSNotFound || (r.distance == maxDistance && minIndex))
       continue;
+    if (r.distance == 0) return i;
     minIndex = i;
     maxDistance = r.distance;
   }

@@ -6,55 +6,49 @@ namespace stu_label {
 
 NSAttributedString *attributedStringByAddingMissingLabelDefaults(
     NSAttributedString *__unsafe_unretained attributedString,
-    FunctionRef<UIFont *()> defaultFont)
+    FunctionRef<UIFont *()> defaultFont) NS_RETURNS_RETAINED
 {
   const auto string = (__bridge CFAttributedStringRef)attributedString;
   const CFIndex length = sign_cast(attributedString.length);
+  if (!length) return attributedString;
+
   const auto fontKey = (__bridge CFStringRef)NSFontAttributeName;
   const auto colorKey = (__bridge CFStringRef)NSForegroundColorAttributeName;
+  CFRange run;
+  const auto first = CFAttributedStringGetAttributes(string, 0, &run);
+  if (run.length == length) {
+    const bool hasFont = CFDictionaryGetValue(first, fontKey);
+    const bool hasColor = CFDictionaryGetValue(first, colorKey);
+    if (hasFont && hasColor) return attributedString;
+    NSMutableDictionary *const style = [(__bridge NSDictionary *)first mutableCopy];
+    if (!hasFont) style[NSFontAttributeName] = defaultFont();
+    if (!hasColor) style[NSForegroundColorAttributeName] = UIColor.labelColor;
+    return [[NSAttributedString alloc] initWithString:attributedString.string attributes:style];
+  }
+
   NSMutableAttributedString *result = nil;
-  const auto addDefault = [&](CFStringRef key, CFRange range) {
+  // Find the first gap once per key. From there, skip unrelated changes
+  // to links, emphasis, and the other default attribute.
+  const auto fill = [&](CFStringRef key, CFIndex i, id value) {
     if (!result) result = [attributedString mutableCopy];
-    id value = key == fontKey ? defaultFont() : UIColor.labelColor;
-    [result addAttribute:(__bridge NSString *)key value:value
-                   range:NSRange{sign_cast(range.location), sign_cast(range.length)}];
-  };
-
-  // Check both attributes together while the text style changes from run to run.
-  CFIndex start = 0;
-  CFTypeRef previousFont = nullptr;
-  CFTypeRef previousColor = nullptr;
-  while (start < length) {
-    CFRange range;
-    const auto attributes = CFAttributedStringGetAttributes(string, start, &range);
-    const auto font = CFDictionaryGetValue(attributes, fontKey);
-    const auto color = CFDictionaryGetValue(attributes, colorKey);
-    const CFIndex end = range.location + range.length;
-    if (!font || !color) {
-      if (end < length) break;
-      // The final run includes the common case of a single style for the whole string.
-      const CFRange suffix{start, length - start};
-      if (!font) addDefault(fontKey, suffix);
-      if (!color) addDefault(colorKey, suffix);
-    }
-    start = end;
-    if (font == previousFont && color == previousColor) break;
-    previousFont = font;
-    previousColor = color;
-  }
-
-  // A gap or repeated style can span many unrelated changes (e.g. links or underlines).
-  // Use the longest range of each key so each missing span needs just one edit.
-  for (const auto key : {fontKey, colorKey}) {
-    for (CFIndex i = start; i < length;) {
-      CFRange range;
-      if (!CFAttributedStringGetAttributeAndLongestEffectiveRange(
-              string, i, key, CFRange{i, length - i}, &range)) {
-        addDefault(key, range);
+    for (CFRange gap; i < length; i = gap.location + gap.length) {
+      if (!CFAttributedStringGetAttributeAndLongestEffectiveRange(string, i, key, {i, length - i}, &gap)) {
+        [result addAttribute:(__bridge NSString *)key value:value
+                       range:NSRange{sign_cast(i), sign_cast(gap.length)}];
       }
-      i = range.location + range.length;
     }
+  };
+  CFIndex fontStart = length, colorStart = length;
+  auto attrs = first;
+  for (CFIndex i = 0;;) {
+    if (fontStart == length && !CFDictionaryGetValue(attrs, fontKey)) fontStart = i;
+    if (colorStart == length && !CFDictionaryGetValue(attrs, colorKey)) colorStart = i;
+    i = run.location + run.length;
+    if (i == length || (fontStart < length && colorStart < length)) break;
+    attrs = CFAttributedStringGetAttributes(string, i, &run);
   }
+  if (fontStart < length) fill(fontKey, fontStart, defaultFont());
+  if (colorStart < length) fill(colorKey, colorStart, UIColor.labelColor);
   return result ? [result copy] : attributedString;
 }
 
