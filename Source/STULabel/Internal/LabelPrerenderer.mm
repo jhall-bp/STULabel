@@ -2,43 +2,19 @@
 
 #import "LabelPrerenderer.hpp"
 
-#import "STULabel/STUObjCRuntimeWrappers.h"
-
-STU_EXTERN_C_BEGIN
-
-STULabelPrerenderer *STULabelPrerendererAlloc(const Class prerendererClass) NS_RETURNS_RETAINED
-{
-  using namespace stu_label;
-  const size_t instanceSize = class_getInstanceSize(prerendererClass);
-  void *const p = malloc(sizeof(LabelPrerenderer) + instanceSize);
-  if (!p)
-    stu::detail::badAlloc();
-  LabelPrerenderer *const prerenderer = new (p) LabelPrerenderer();
-  memset(prerenderer->objcObjectStorage, 0, instanceSize);
-  STULabelPrerenderer *const instance = stu_constructClassInstance(prerendererClass, prerenderer->objcObjectStorage);
-  STU_DEBUG_ASSERT([instance isKindOfClass:STULabelPrerenderer.class]);
-  instance->prerenderer = prerenderer;
-  return instance;
-}
-
-STU_EXTERN_C_END
-
 namespace stu_label {
 
-void LabelPrerenderer::destroyAndDeallocate()
-{
-  this->~LabelPrerenderer();
-  free(this);
-}
-
-LabelPrerenderer::LabelPrerenderer() : LabelTextShapingAndLayoutAndRenderTask(Type::prerender)
+LabelPrerenderer::LabelPrerenderer(UITraitCollection *__unsafe_unretained traits)
+    : LabelTextShapingAndLayoutAndRenderTask(Type::prerender)
 {
   referers_.store(Referers::layerOrPrerenderer, std::memory_order_relaxed);
   params_.defaultBaseWritingDirection = stu_defaultBaseWritingDirection();
-  params_.setDisplayScale_assumingSizeAndEdgeInsetsAreAlreadyCorrectlyRounded(DisplayScale::one());
-  params_.neverUsesExtendedRGBBitmapFormat = false;
-  stringIsEmpty_ = true;
   textFrameOptions_ = defaultLabelTextFrameOptions().unretained;
+  traitCollection_ = [traits copy];
+  params_.setDisplayScale_assumingSizeAndEdgeInsetsAreAlreadyCorrectlyRounded(
+      DisplayScale::createOrIfInvalidUseOne(clampDisplayScaleInput(traits.displayScale)));
+  setUserInterfaceLayoutDirection(static_cast<UIUserInterfaceLayoutDirection>(traits.layoutDirection));
+  setNeverUsesExtendedRGBBitmapFormat(traits.displayGamut == UIDisplayGamutSRGB);
 }
 
 STU_NO_INLINE STU_NO_RETURN void LabelPrerenderer::attemptedMutationOfFrozenObject()
@@ -77,11 +53,11 @@ void LabelPrerenderer::layout()
   hasLayoutInfo_ = true;
 }
 
-void LabelPrerenderer::registerWaitingLabelLayer(LabelLayer &label)
+void LabelPrerenderer::registerWaitingLabelLayer(LabelLayer &label, STULabelPrerenderer *__unsafe_unretained owner)
 {
   if (!label_) {
     label_ = &label;
-    incrementRefCount(((__bridge id)implicit_cast<void *>(objcObjectStorage)));
+    waitingOwner_ = owner;
   } else {
     WaitingLabelSetNode::get(label).previousLabel = label_;
     WaitingLabelSetNode::get(*label_).nextLabel = &label;
@@ -104,7 +80,7 @@ void LabelPrerenderer::deregisterWaitingLabelLayer(LabelLayer &label)
     STU_ASSERT(label_ == &label);
     label_ = previousLabel;
     if (!previousLabel) {
-      decrementRefCount(((__bridge id)implicit_cast<void *>(objcObjectStorage)));
+      waitingOwner_ = nil;
     }
   }
 }
@@ -117,18 +93,6 @@ Optional<LabelLayer &> LabelPrerenderer::popLabelFromWaitingSet()
     deregisterWaitingLabelLayer(*label);
   }
   return label;
-}
-
-void detail::labelPrerendererObjCObjectWasDestroyed(LabelPrerenderer &prerenderer)
-{
-  prerenderer.objcObjectWasDestroyed();
-}
-void LabelPrerenderer::objcObjectWasDestroyed()
-{
-  cancel();
-  if (releaseReferenceAndReturnTrueIfItWasTheLast(Referers::layerOrPrerenderer)) {
-    destroyAndDeallocate();
-  }
 }
 
 } // namespace stu_label

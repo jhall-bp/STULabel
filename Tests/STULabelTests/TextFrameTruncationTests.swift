@@ -103,6 +103,122 @@ struct TruncationTests {
   }
 
   @Test
+  func clippingASliceKeepsOnlyTheStylesAndTerminatorsOfVisibleLines() {
+    let text = NSMutableAttributedString(string: "before\r\nA\r\nB\r\nC\r\nD", attributes: [.font: font])
+    text.addAttribute(.link, value: "hidden", range: (text.string as NSString).range(of: "C"))
+    let options = STUTextFrameOptions {
+      $0.maximumNumberOfLines = 2
+      $0.lastLineTruncationMode = .clip
+    }
+    let frame = STUTextFrame(
+      STUShapedString(text, defaultBaseWritingDirection: .leftToRight),
+      stringRange: NSRange(7..<(text.length - 1)), size: CGSize(width: 240, height: 200),
+      displayScale: 2, options: options)
+    #expect(frame.rangeInOriginalString == NSRange(7..<11))
+    #expect(frame.truncatedAttributedString.string == "\nA\r\n")
+    #expect(frame.paragraphs.count == 2)
+    #expect(frame.rectsForAllLinksInTruncatedString(frameOrigin: .zero).count == 0)
+  }
+
+  @Test(arguments: [STULastLineTruncationMode.start, .middle, .end])
+  func largeExcisionPreservesEarlierTokensAndRetainedStyles(mode: STULastLineTruncationMode) throws {
+    let scope = STUTruncationScope(
+      maximumNumberOfLines: 1, lastLineTruncationMode: .end,
+      truncationToken: NSAttributedString(string: "*", attributes: [.link: "first"]))
+    let text = NSMutableAttributedString(
+      string: "A very long first paragraph with its own token.\n",
+      attributes: [.font: font, .stuTruncationScope: scope])
+    text.append(NSAttributedString(string: "Start ", attributes: [.font: font, .link: "start"]))
+    text.append(NSAttributedString(
+      string: String(repeating: "sample ", count: 2048), attributes: [.font: font]))
+    text.append(NSAttributedString(string: " end", attributes: [.font: font, .foregroundColor: UIColor.red]))
+    let frame = textFrame(
+      text, width: 150, maxLineCount: 2, lastLineTruncationMode: mode,
+      truncationToken: NSAttributedString(string: "[…]", attributes: [.link: "more"]))
+
+    try #require(frame.lines.count == 2)
+    let expected = NSMutableAttributedString(attributedString: text)
+    for paragraph in frame.paragraphs.reversed() {
+      let token = try #require(paragraph.truncationToken)
+      expected.replaceCharacters(in: paragraph.excisedRangeInOriginalString, with: token)
+    }
+    #expect(frame.truncatedAttributedString.isEqual(to: expected))
+    #expect(frame.truncatedStringUTF16Length == expected.length)
+  }
+
+  @Test(arguments: ["\u{B}", "\u{C}", "\u{85}", "\u{2028}"])
+  func aSliceCanStartAfterOrEndBeforeALineSeparator(_ separator: String) {
+    let string = "AB" + separator + "CD" + separator + "EF"
+    let shaped = STUShapedString(
+      NSAttributedString(string: string, attributes: [.font: font]),
+      defaultBaseWritingDirection: .leftToRight)
+    let options = STUTextFrameOptions { $0.maximumNumberOfLines = 1 }
+    func preview(_ range: Range<Int>) -> String {
+      STUTextFrame(
+        shaped, stringRange: NSRange(range), size: CGSize(width: 200, height: 80),
+        displayScale: displayScale, options: options
+      ).truncatedAttributedString.string
+    }
+    #expect(preview(0..<8) == "AB…")
+    #expect(preview(0..<1) == "A")
+    #expect(preview(3..<8) == "CD…")
+    #expect(preview(6..<8) == "EF")
+  }
+
+  @Test
+  func tokenIgnoresChangesInTrailingWhitespaceButSeesTheLastOmittedWord() throws {
+    let text = NSMutableAttributedString(
+      string: "Long first paragraph\r\nSecond \u{200B}\r\n \t\u{2028}Last",
+      attributes: [.font: font, .foregroundColor: UIColor.blue, .link: "same"])
+    let invisible = (text.string as NSString).range(of: "\u{200B}")
+    text.addAttribute(.foregroundColor, value: UIColor.red, range: invisible)
+    text.removeAttribute(.link, range: NSRange((text.length - 1)..<text.length))
+    let frame = textFrame(text, width: 75, maxLineCount: 1)
+    let token = try #require(frame.paragraphs[0].truncationToken)
+    #expect(token.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor == .blue)
+    #expect(token.attribute(.link, at: 0, effectiveRange: nil) == nil)
+  }
+
+  @Test
+  func aScopedTokenMapsAcrossHiddenParagraphsUpToTheRetainedCRLF() throws {
+    let scope = STUTruncationScope(
+      maximumNumberOfLines: 1, lastLineTruncationMode: .end,
+      truncationToken: NSAttributedString(string: "*", attributes: [.link: "more"]))
+    let text = NSMutableAttributedString(
+      string: "A\r\nB\r\nC\r\n", attributes: [.font: font, .stuTruncationScope: scope])
+    text.append(NSAttributedString(string: "D", attributes: [.font: font, .link: "next"]))
+    let frame = textFrame(text)
+    #expect(frame.truncatedAttributedString.string == "A*\r\nD")
+    let token = frame.range(forRangeInOriginalString: NSRange(6..<7))
+    #expect(token.rangeInTruncatedString == NSRange(1..<2))
+    #expect(frame.rangeOfLastTruncationToken == token)
+    let (original, _) = frame.rangeInOriginalStringAndTruncationTokenIndex(for: token.lowerBound)
+    #expect(original == NSRange(1..<7))
+    let newline = frame.range(forRangeInOriginalString: NSRange(7..<9))
+    #expect(newline.rangeInTruncatedString == NSRange(2..<4))
+    #expect(frame.rangeInOriginalString(for: token) == NSRange(1..<7))
+    #expect(frame.rangeInOriginalString(for: newline) == NSRange(7..<9))
+    #expect(frame.range(forRangeInOriginalString: NSRange(9..<10)).rangeInTruncatedString == NSRange(4..<5))
+    let links = frame.rectsForAllLinksInTruncatedString(frameOrigin: .zero)
+    try #require(links.count == 2)
+    #expect(links[0].rangeInTruncatedString == token.rangeInTruncatedString)
+    #expect(links[1].rangeInTruncatedString == NSRange(4..<5))
+    #expect(links[1].rangeInOriginalString == NSRange(9..<10))
+
+    let clipped = textFrame(text, maxLineCount: 1, lastLineTruncationMode: .clip)
+    #expect(clipped.truncatedAttributedString.string == "A*")
+    #expect(clipped.truncatedStringUTF16Length == 2)
+    let clippedToken = clipped.rangeOfLastTruncationToken
+    #expect(clippedToken.rangeInTruncatedString == NSRange(1..<2))
+    #expect(clipped.rangeInOriginalString(for: clippedToken) == NSRange(1..<7))
+    for i in 1..<7 {
+      #expect(clipped.index(forUTF16IndexInOriginalString: i, indexInTruncationToken: 0) == clippedToken.lowerBound)
+    }
+    #expect(clipped.range(forRangeInOriginalString: NSRange(4..<5)) == clippedToken)
+    #expect(clipped.rangeInOriginalStringAndTruncationTokenIndex(for: clippedToken.lowerBound).0 == NSRange(1..<7))
+  }
+
+  @Test
   func truncationAdjusterCanMeasureAnotherFrame() {
     let text = NSAttributedString(string: "Hello from a long paragraph of text.", attributes: [.font: font])
     let shaped = STUShapedString(text, defaultBaseWritingDirection: .leftToRight)

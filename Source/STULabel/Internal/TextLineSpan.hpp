@@ -63,8 +63,7 @@ struct TaggedStringRange {
   Range<Int32> rangeInOriginalString;
   Range<Int32> rangeInTruncatedString;
   Int32 paragraphIndex;
-  bool hasSpan : 1;
-  UInt32 tagIndex : 31;
+  UInt32 tagIndex;
   UInt tag;
 
   UInt taggedNonOverriddenStylePointer_;
@@ -101,7 +100,7 @@ struct TaggedRangeLineSpans {
       const Int i0 = i;
       Int32 r0 = spans[i].rangeIndex;
       Int32 r1 = r0;
-      const Int32 tagIndex = ranges[r0].tagIndex;
+      const UInt32 tagIndex = ranges[r0].tagIndex;
       while (++i < spans.count()) {
         const Int32 r = spans[i].rangeIndex;
         if (ranges[r].tagIndex != tagIndex) break;

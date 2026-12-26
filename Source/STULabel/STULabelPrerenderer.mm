@@ -1,21 +1,26 @@
 // Copyright 2017–2018 Stephan Tolksdorf
 
-#import "STULabelPrerenderer-Internal.hpp"
-
 #import "Internal/LabelPrerenderer.hpp"
+#import "Internal/stu/UniquePtr.hpp"
 
 using namespace stu;
 using namespace stu_label;
 
-@implementation STULabelPrerenderer (Interface)
+@implementation STULabelPrerenderer
 
 - (instancetype)initWithTraitCollection:(UITraitCollection *)traitCollection
 {
   self = [super init];
   if (self) {
-    prerenderer->setTraitCollection(traitCollection);
+    prerenderer = mallocNew<LabelPrerenderer>(traitCollection).toRawPointer();
   }
   return self;
+}
+
+- (void)dealloc
+{
+  // A scheduled worker can outlive its cancelled Objective-C owner.
+  if (prerenderer) prerenderer->abandonedByPrerenderer();
 }
 
 - (bool)isFrozen

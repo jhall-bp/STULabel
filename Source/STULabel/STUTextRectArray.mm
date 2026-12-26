@@ -8,6 +8,8 @@
 #import "Internal/Once.hpp"
 #import "Internal/TextLineSpansPath.hpp"
 
+#include <algorithm>
+
 #include "Internal/DefineUIntOnCatalystToWorkAroundGlobalNamespacePollution.h"
 
 using namespace stu;
@@ -19,6 +21,7 @@ struct STUTextRectArrayData
   Int32 textLineIndexOffset;
   Int32 lineCount;
   bool pathWithTextLinesExtendedToCommonHorizontalBoundsAndFilledTextLineGapsIsRectangular;
+  bool hasOrderedLineBounds;
   stu_label::Rect<CGFloat> bounds;
   TextLineSpan spanArray[];
 
@@ -51,6 +54,21 @@ struct STUTextRectArrayData
   ArrayRef<const TextLineVerticalPosition> textLineVerticalPositions() const
   {
     return {reinterpret_cast<const TextLineVerticalPosition *>(spans().end()), lineCount, unchecked};
+  }
+
+  bool canSearchByHeight() const
+  {
+    // A short array is cheaper to scan. Mixed line heights can reverse the
+    // order of the top or bottom edges even when baselines are ordered.
+    if (lineCount < 16) return false;
+    const auto positions = textLineVerticalPositions();
+    auto previous = positions[0].y();
+    for (Int i = 1; i < lineCount; ++i) {
+      const auto y = positions[i].y();
+      if (y.start < previous.start || y.end < previous.end) return false;
+      previous = y;
+    }
+    return true;
   }
 
   bool operator==(const STUTextRectArrayData &other) const
@@ -201,6 +219,7 @@ STUTextRectArray *__nonnull STUTextRectArrayCreate(__nullable Class cls,
         bounds.pathExtendedToCommonHorizontalTextLineBoundsIsRect;
     data.bounds = narrow_cast<CGRect>(bounds.rect);
   }
+  data.hasOrderedLineBounds = data.canSearchByHeight();
   return instance;
 }
 
@@ -230,6 +249,7 @@ STUTextRectArray *__nonnull STUTextRectArrayCopyWithOffset(Class cls,
     for (TextLineVerticalPosition &position : newData.textLineVerticalPositions()) {
       position.baseline += offset.y;
     }
+    newData.hasOrderedLineBounds = newData.canSearchByHeight();
   }
   return instance;
 }
@@ -394,6 +414,34 @@ STU_INLINE stu_label::Rect<Float64> rectAtIndex(const STUTextRectArrayData &data
   return [d.otherArray copyRectsWithOffset:offset];
 }
 
+// Only used when both vertical edges are ordered. The first line reaching
+// the point bounds how far we need to look on either side, even for an
+// unlimited search during a drag. Keep all ties in their original order.
+static Range<Int> closestRectCandidates(const STUTextRectArrayData &data, CGPoint point, Float64 maxDistanceSquared)
+{
+  const auto spans = data.spans();
+  const auto positions = data.textLineVerticalPositions();
+  const auto y = [&](const TextLineSpan &span) { return positions[span.lineIndex].y(); };
+  const auto it = std::partition_point(spans.begin(), spans.end(), [&](const TextLineSpan &span) {
+    return y(span).end < point.y;
+  });
+  const Int pivot = min(it - spans.begin(), spans.count() - 1);
+  const Float64 limit = min(maxDistanceSquared, rectAtIndex(data, pivot).squaredDistanceTo(point));
+  Int start = pivot;
+  Int end = pivot + 1;
+  while (start > 0) {
+    const Float64 dy = point.y - y(spans[start - 1]).end;
+    if (dy * dy > limit) break;
+    --start;
+  }
+  while (end < spans.count()) {
+    const Float64 dy = y(spans[end]).start - point.y;
+    if (dy > 0 && dy * dy > limit) break;
+    ++end;
+  }
+  return {start, end};
+}
+
 STUIndexAndDistance STUTextRectArrayFindRectClosestToPoint(const STUTextRectArray *__unsafe_unretained self,
                                                            CGPoint point,
                                                            CGFloat maxDistance)
@@ -403,17 +451,20 @@ STUIndexAndDistance STUTextRectArrayFindRectClosestToPoint(const STUTextRectArra
     const STUTextRectArrayData &data = *d.data;
     const Int rectCount = data.rectCount;
     const CGFloat maxSquaredDistance = maxDistance * maxDistance;
-    if (rectCount > 0 && maxDistance >= 0 && data.bounds.squaredDistanceTo(point) <= maxSquaredDistance) {
-      Int minIndex = 0;
-      Float64 minSquaredDistance = rectAtIndex(data, 0).squaredDistanceTo(point);
-      for (Int i = 1; i < rectCount; ++i) {
+    // For one rectangle the bounds check would perform the same query twice.
+    if (rectCount > 0 && maxDistance >= 0 &&
+        (rectCount == 1 || data.bounds.squaredDistanceTo(point) <= maxSquaredDistance)) {
+      const auto range = data.hasOrderedLineBounds ? closestRectCandidates(data, point, maxSquaredDistance)
+                                                   : Range<Int>{0, rectCount};
+      Int minIndex = range.start;
+      Float64 minSquaredDistance = rectAtIndex(data, minIndex).squaredDistanceTo(point);
+      for (Int i = range.start + 1; i < range.end; ++i) {
         data.spans().assumeValidIndex(i);
         const Float64 squaredDistance = rectAtIndex(data, i).squaredDistanceTo(point);
         if (squaredDistance < minSquaredDistance) {
           minSquaredDistance = squaredDistance;
           minIndex = i;
-          if (squaredDistance == 0)
-            break;
+          if (squaredDistance == 0) break;
         }
       }
       if (minSquaredDistance <= maxSquaredDistance) {

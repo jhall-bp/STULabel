@@ -29,6 +29,29 @@ struct ShapedStringTests {
   }
 
   @MainActor
+  @Test
+  func clippingTriesTheExactMinimumScaleWhenTheNextStepLosesAParagraph() {
+    let text = NSMutableAttributedString(
+      string: "A\n", attributes: [.font: UIFont(name: "HelveticaNeue", size: 18)!])
+    text.append(NSAttributedString(string: "A\nA\n", attributes: [.font: UIFont(name: "Georgia", size: 32)!]))
+    let shaped = STUShapedString(text, defaultBaseWritingDirection: .leftToRight)
+    func clipped(minimumScale: CGFloat) -> STUTextFrame {
+      let options = STUTextFrameOptions {
+        $0.minimumTextScaleFactor = minimumScale
+        $0.textScaleFactorStepSize = 1.0 / 128
+        $0.lastLineTruncationMode = .clip
+      }
+      return STUTextFrame(shaped, size: CGSize(width: 65, height: 76), displayScale: 2, options: options)
+    }
+    // A clipped trial at the first whole step above 0.8 cannot establish that all the text fits.
+    #expect(clipped(minimumScale: 103.0 / 128).paragraphs.count == 2)
+    let frame = clipped(minimumScale: 0.8)
+    #expect(frame.textScaleFactor == 0.8)
+    #expect(frame.paragraphs.count == 3)
+    #expect(frame.truncatedAttributedString.string == text.string)
+  }
+
+  @MainActor
   @Test(arguments: ["A\nB", "\nB"], [CGFloat(20), 100])
   func scalingTextWithForcedLineBreakRespectsMaximumLineCount(_ text: String, height: CGFloat) {
     let font = UIFont.systemFont(ofSize: 18)
@@ -169,6 +192,34 @@ struct ShapedStringTests {
       STUShapedString(string, defaultBaseWritingDirection: .leftToRight),
       size: CGSize(width: 1000, height: 100), displayScale: 0)
     #expect(frame.paragraphs[0].baseWritingDirection == .rightToLeft)
+  }
+
+  @MainActor
+  @Test(arguments: [false, true])
+  func hitTestingLongRunsRespectsExactBoundariesAndNegativeAdvances(negativeKern: Bool) throws {
+    var attributes: [NSAttributedString.Key: Any] = [.font: UIFont(name: "HelveticaNeue", size: 15.23)!]
+    if negativeKern { attributes[.kern] = -6 }
+    let text = NSAttributedString(string: String(repeating: "Wi", count: 32), attributes: attributes)
+    let line = CTLineCreateWithAttributedString(text)
+    let run = try #require((CTLineGetGlyphRuns(line) as? [CTRun])?.first)
+    try #require(CTRunGetGlyphCount(run) == text.length)
+    var end = 0.0
+    let edges = (0..<text.length).map { i in
+      end += CTRunGetTypographicBounds(run, CFRange(location: i, length: 1), nil, nil, nil)
+      return end
+    }
+    let frame = STUTextFrame(
+      STUShapedString(text, defaultBaseWritingDirection: .leftToRight),
+      size: CGSize(width: 1000, height: 100), displayScale: 0)
+    try #require(frame.lines.count == 1)
+    for edge in [edges[17], edges[46], edges[58]] {
+      for x in [edge.nextDown, edge, edge.nextUp, edge + 1] {
+        let expected = edges.firstIndex { x < $0 } ?? (text.length - 1)
+        let hit = frame.rangeOfGraphemeCluster(
+          closestTo: CGPoint(x: x, y: 8), ignoringTrailingWhitespace: true, frameOrigin: .zero)
+        #expect(hit.range.rangeInTruncatedString == NSRange(location: expected, length: 1))
+      }
+    }
   }
 
   @MainActor

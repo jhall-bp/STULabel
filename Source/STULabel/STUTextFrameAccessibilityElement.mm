@@ -547,8 +547,11 @@ createLinkRotorForAccessibilityContainer(const NSObject *container, Range<UInt> 
     const Range<Int> fullRange = representUntruncatedText ? tf.rangeInOriginalString() : tf.rangeInTruncatedString();
     addAccessibilityElementsForRange(params, Range<UInt>{fullRange}, elements);
   } else {
-    for (const TextFrameParagraph &para : tf.paragraphs()) {
-      const Range<Int> range = representUntruncatedText ? para.rangeInOriginalString : para.rangeInTruncatedString;
+    // Paragraphs consumed by a truncation token have no spoken text of their own in the displayed string.
+    const auto paragraphs = tf.paragraphs();
+    for (auto p = paragraphs.begin(); p < paragraphs.end();
+         p = representUntruncatedText ? p + 1 : p->nextParagraphWithLines()) {
+      const Range<Int> range = representUntruncatedText ? p->rangeInOriginalString : p->rangeInTruncatedString;
       addAccessibilityElementsForRange(params, Range<UInt>{range}, elements);
     }
   }

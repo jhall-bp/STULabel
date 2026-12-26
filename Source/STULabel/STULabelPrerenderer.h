@@ -32,9 +32,6 @@ STU_EXPORT
 
 - (instancetype)init NS_UNAVAILABLE;
 
-@end
-@interface STULabelPrerenderer (Interface)
-
 /// Initializes a prerenderer for the specified target trait environment.
 ///
 /// The trait collection is preserved and made current while text is shaped and rendered. Pass the

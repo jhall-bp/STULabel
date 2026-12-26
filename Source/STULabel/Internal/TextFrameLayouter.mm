@@ -8,6 +8,8 @@
 #import "CoreGraphicsUtils.hpp"
 #import "InputClamping.hpp"
 
+#include <algorithm>
+
 #include "DefineUIntOnCatalystToWorkAroundGlobalNamespacePollution.h"
 
 namespace stu_label {
@@ -62,14 +64,14 @@ static STUParagraphAlignment paragraphAlignment(NSTextAlignment alignment,
 
 TextFrameLayouter::TextFrameLayouter(const ShapedString &shapedString,
                                      Range<Int32> stringRange,
-                                     STUDefaultTextAlignment defaultTextAlignment,
+                                     const TextFrameOptions &options,
                                      const STUCancellationFlag *cancellationFlag)
-    : TextFrameLayouter{InitData::create(shapedString, stringRange, defaultTextAlignment, cancellationFlag)}
+    : TextFrameLayouter{InitData::create(shapedString, stringRange, options, cancellationFlag)}
 {}
 
 auto TextFrameLayouter::InitData::create(const ShapedString &shapedString,
                                          Range<Int32> stringRange,
-                                         const STUDefaultTextAlignment defaultTextAlignment,
+                                         const TextFrameOptions &options,
                                          Optional<const STUCancellationFlag &> cancellationFlag) -> InitData
 {
   const ShapedString::ArraysRef sas = shapedString.arrays();
@@ -85,18 +87,14 @@ auto TextFrameLayouter::InitData::create(const ShapedString &shapedString,
     // An empty span at the first style also has a zero offset to its predecessor.
     styles.terminatorStyle = styles.firstStyle;
   } else if (!isFullString) {
-    auto *begin = stringParas.begin();
-    while (begin->stringRange.end <= stringRange.start) {
-      ++begin;
-    }
-    auto *end = stringParas.end();
-    if (stringRange.end < stringLength) {
-      end = begin;
-      while (end->stringRange.end < stringRange.end) {
-        ++end;
-      }
-      ++end;
-    }
+    const auto paragraphAt = [&](Int32 index) {
+      return std::partition_point(stringParas.begin(), stringParas.end(),
+                                  [&](const auto &para) { return para.stringRange.end <= index; });
+    };
+    const auto *begin = stringRange.start == 0 ? stringParas.begin() : paragraphAt(stringRange.start);
+    const auto *end = stringRange.end == stringLength ? stringParas.end()
+                    : stringRange.end <= begin->stringRange.end ? begin + 1
+                    : paragraphAt(stringRange.end - 1) + 1;
     stringParas = {begin, end, unchecked};
 
     // A style can span paragraph boundaries. The offset then points to the next style.
@@ -109,6 +107,13 @@ auto TextFrameLayouter::InitData::create(const ShapedString &shapedString,
       styles.terminatorStyle = &limit->styleForStringIndex(stringRange.end - 1).next();
     }
   }
+  // Clipping consumes at least one line per paragraph. A truncation scope can
+  // skip paragraphs, and scale trials need the entire string.
+  const Int limit = options.maximumNumberOfLines;
+  if (limit > 0 && limit < stringParas.count() && options.lastLineTruncationMode == STULastLineTruncationModeClip &&
+      options.minimumTextScaleFactor == 1 && sas.truncationSopes.isEmpty()) {
+    stringParas = stringParas[{0, limit}];
+  }
   TempArray<TextFrameParagraph> paras{uninitialized, Count{stringParas.count()}};
   {
     Int32 i = 0;
@@ -118,7 +123,7 @@ auto TextFrameLayouter::InitData::create(const ShapedString &shapedString,
           {.paragraphIndex = i,
            .rangeInOriginalString = p.stringRange,
            .excisedRangeInOriginalString = {p.stringRange.end, p.stringRange.end},
-           .alignment = paragraphAlignment(p.alignment, p.baseWritingDirection, defaultTextAlignment),
+           .alignment = paragraphAlignment(p.alignment, p.baseWritingDirection, options.defaultTextAlignment),
            .baseWritingDirection = p.baseWritingDirection,
            .paragraphTerminatorInOriginalStringLength = narrow_cast<UInt8>(p.terminatorStringLength),
            .isIndented = p.isIndented}};
@@ -131,9 +136,10 @@ auto TextFrameLayouter::InitData::create(const ShapedString &shapedString,
     last.isLastParagraph = true;
     if (!isFullString) {
       const Int32 terminatorStart = last.rangeInOriginalString.end - last.paragraphTerminatorInOriginalStringLength;
-      last.rangeInOriginalString.end = stringRange.end;
-      last.excisedRangeInOriginalString = {stringRange.end, stringRange.end};
-      last.paragraphTerminatorInOriginalStringLength = narrow_cast<UInt8>(max(0, stringRange.end - terminatorStart));
+      const Int32 end = min(stringRange.end, last.rangeInOriginalString.end);
+      last.rangeInOriginalString.end = end;
+      last.excisedRangeInOriginalString = {end, end};
+      last.paragraphTerminatorInOriginalStringLength = narrow_cast<UInt8>(max(0, end - terminatorStart));
 
       // A UTF-16 slice can start between the CR and LF of a paragraph terminator.
       STUTextFrameParagraph &first = paras[0];
@@ -518,43 +524,36 @@ static Float64 minYOfSpacingBelowFirstBaselineInNewParagraph(STUTextLayoutMode m
   return line.originY + max(offset, offset2);
 }
 
-static Float32 minDistanceFromMinYOfSpacingBelowBaselineToMinYOfSpacingBelowNextBaseline(
-    STUTextLayoutMode mode, const ShapedString::Paragraph *para, Int32 stringEndIndex)
+static bool canFitFollowingParagraph(STUTextLayoutMode mode,
+                                     const ShapedString::Paragraph *para,
+                                     Int32 stringEndIndex,
+                                     Float64 minYOfSpacingBelowBaseline,
+                                     Float64 frameHeightPlusEpsilon)
 {
-  const MinLineHeightInfo &mh = para->effectiveMinLineHeightInfo(mode);
-  const Float32 minBaselineDistance = para->minBaselineDistance;
-  Float32 d = max(mh.minHeight, minBaselineDistance);
-  if (para->stringRange.end < stringEndIndex) {
-    Float32 p = mh.minSpacingBelowBaseline + para->paddingBottom;
-    const Int32 tsi = para->truncationScopeIndex;
-    // Skip to the next para.
-    ++para;
-    Float32 d1 = p + para->paddingTop + minDistanceFromParagraphTopToSpacingBelowFirstBaseline(mode, *para, none);
-    if (para->firstLineOffsetType == STUOffsetOfFirstBaselineFromDefault) {
-      const Float32 d2 =
-          max(minBaselineDistance, para->minBaselineDistance) + para->firstLineOffset +
-          (para->effectiveMinHeightBelowBaselineWithoutSpacing(mode) - mh.minHeightBelowBaselineWithoutSpacing);
-      d1 = max(d1, d2);
+  if (para->stringRange.end >= stringEndIndex) return false;
+  const auto &mh = para->effectiveMinLineHeightInfo(mode);
+  const Float32 spacing = mh.minSpacingBelowBaseline + para->paddingBottom;
+  const auto fits = [&](const ShapedString::Paragraph &next) {
+    Float32 d = spacing + next.paddingTop + minDistanceFromParagraphTopToSpacingBelowFirstBaseline(mode, next, none);
+    if (next.firstLineOffsetType == STUOffsetOfFirstBaselineFromDefault) {
+      const Float32 d2 = max(para->minBaselineDistance, next.minBaselineDistance) + next.firstLineOffset +
+                         (next.effectiveMinHeightBelowBaselineWithoutSpacing(mode) -
+                          mh.minHeightBelowBaselineWithoutSpacing);
+      d = max(d, d2);
     }
-    d = min(d, d1);
-    if (tsi >= 0 && tsi == para->truncationScopeIndex) {
-      // Skip to the first para after the truncation scope, if it is still in the string range.
-      while (para->stringRange.end < stringEndIndex) {
-        ++para;
-        if (para->truncationScopeIndex != tsi) {
-          d1 = p + para->paddingTop + minDistanceFromParagraphTopToSpacingBelowFirstBaseline(mode, *para, none);
-          if (para->firstLineOffsetType == STUOffsetOfFirstBaselineFromDefault) {
-            const Float32 d2 =
-                max(minBaselineDistance, para->minBaselineDistance) + para->firstLineOffset +
-                (para->effectiveMinHeightBelowBaselineWithoutSpacing(mode) - mh.minHeightBelowBaselineWithoutSpacing);
-            d1 = max(d1, d2);
-          }
-          d = min(d, d1);
-        }
-      }
-    }
+    return minYOfSpacingBelowBaseline + d <= frameHeightPlusEpsilon;
+  };
+  const auto *next = para + 1;
+  if (fits(*next)) return true;
+  const Int32 scope = para->truncationScopeIndex;
+  if (scope < 0 || next->truncationScopeIndex != scope) return false;
+  // A token can skip the rest of this scope. Keep the conservative height bound
+  // across subsequent paragraphs, stopping as soon as one could fit.
+  while (next->stringRange.end < stringEndIndex) {
+    ++next;
+    if (next->truncationScopeIndex != scope && fits(*next)) return true;
   }
-  return d;
+  return false;
 }
 
 STU_INLINE
@@ -638,12 +637,15 @@ NewParagraph:;
   if (__builtin_add_overflow(para->lineIndexRange.start, spara->maxNumberOfInitialLines, &para->initialLinesEndIndex)) {
     para->initialLinesEndIndex = maxValue<Int32>;
   }
-  const Float64 minLineDistance = maxLineCount <= lines_.count() + 1
-                                      ? 0
-                                      : minDistanceFromMinYOfSpacingBelowBaselineToMinYOfSpacingBelowNextBaseline(
-                                            layoutMode_, spara, stringRange_.end);
+  // Only look ahead when another line in this paragraph might not fit. Scanning
+  // to the end of a truncation scope for every paragraph would be quadratic.
+  const Float32 minLineDistance = max(spara->effectiveMinLineHeightInfo(layoutMode_).minHeight,
+                                      spara->minBaselineDistance);
   for (;;) {
-    if (maxLineCount <= lines_.count() + 1 || minYOfSpacingBelowBaseline + minLineDistance > frameHeightPlusEpsilon) {
+    if (maxLineCount <= lines_.count() + 1 ||
+        (minYOfSpacingBelowBaseline + minLineDistance > frameHeightPlusEpsilon &&
+         !canFitFollowingParagraph(layoutMode_, spara, stringRange_.end, minYOfSpacingBelowBaseline,
+                                   frameHeightPlusEpsilon))) {
     LastLine:
       isLastLineInFrame = true;
       minYOfSpacingBelowBaseline = -infinity<Float64>;
@@ -821,10 +823,9 @@ NewParagraph:;
     para->lineIndexRange.end = narrow_cast<Int32>(lines_.count());
     para->initialLinesEndIndex = min(para->initialLinesEndIndex, para->lineIndexRange.end);
     needToJustifyLines_ |= isJustified(*para) && para->lineIndexRange.start + 1 < para->lineIndexRange.end;
-    if (STU_UNLIKELY(clipped))
-      break;
     const ShapedString::Paragraph *const previousSPara = spara;
-    for (;;) {
+    // A scope on the clipped line can still excise text in subsequent paragraphs.
+    while (!clipped || para->rangeInOriginalString.end < stringIndex) {
       if (para->rangeInOriginalString.end == stringRange_.end) {
         line->isLastLine = true;
         return;
@@ -841,6 +842,11 @@ NewParagraph:;
       para->lineIndexRange.end = lineIndex;
       para->excisedRangeInOriginalString.start = para->rangeInOriginalString.start;
       STU_ASSERT(stringIndex >= para->rangeInOriginalString.end - para->paragraphTerminatorInOriginalStringLength);
+      if (clipped && stringIndex < para->rangeInOriginalString.end) {
+        // The final terminator is outside the frame.
+        para->rangeInOriginalString.end = stringIndex;
+        para->paragraphTerminatorInOriginalStringLength = 0;
+      }
       para->excisedRangeInOriginalString.end = min(stringIndex, para->rangeInOriginalString.end);
       const Int32 indexInTruncatedString = para[-1].rangeInTruncatedString.end;
       para->rangeInTruncatedString.start = indexInTruncatedString;
@@ -853,6 +859,7 @@ NewParagraph:;
         stringIndex = para->rangeInOriginalString.end;
       }
     }
+    if (clipped) break;
     minYOfSpacingBelowBaseline =
         minYOfSpacingBelowFirstBaselineInNewParagraph(layoutMode_, *line, *previousSPara, *spara);
     if (minYOfSpacingBelowBaseline <= frameHeightPlusEpsilon) {
@@ -1069,8 +1076,7 @@ const TextStyle *TextFrameLayouter::initializeTypographicMetricsOfLine(TextFrame
 void TextFrameLayouter::realignCenteredAndRightAlignedLines()
 {
   const Float64 frameWidth = inverselyScaledFrameSize_.width;
-  for (Int paraIndex = 0; paraIndex < paras_.count(); ++paraIndex) {
-    const TextFrameParagraph &para = paras_[paraIndex];
+  for (const auto &para : paragraphs()) {
     switch (para.alignment) {
     case STUParagraphAlignmentLeft:
     case STUParagraphAlignmentJustifiedLeft:
@@ -1080,7 +1086,7 @@ void TextFrameLayouter::realignCenteredAndRightAlignedLines()
     case STUParagraphAlignmentCenter:
       break; // switch
     }
-    const ShapedString::Paragraph &stringPara = stringParas()[paraIndex];
+    const ShapedString::Paragraph &stringPara = stringParas()[para.paragraphIndex];
     for (const Int32 lineIndex : para.lineIndexRange().iter()) {
       const Indentations indent{stringPara, para, lineIndex, scaleInfo_};
       TextFrameLine &line = lines_[lineIndex];
@@ -1096,8 +1102,7 @@ void TextFrameLayouter::realignCenteredAndRightAlignedLines()
 void TextFrameLayouter::justifyLinesWhereNecessary()
 {
   const Float64 frameWidth = inverselyScaledFrameSize_.width;
-  for (Int paraIndex = 0; paraIndex < paras_.count(); ++paraIndex) {
-    const TextFrameParagraph &para = paras_[paraIndex];
+  for (const auto &para : paragraphs()) {
     if (!isJustified(para))
       continue;
     const Range<Int32> lineIndexRange = para.lineIndexRange();
@@ -1108,7 +1113,7 @@ void TextFrameLayouter::justifyLinesWhereNecessary()
       TextFrameLine &line = lines_[lineIndex];
       if (line.isFollowedByTerminatorInOriginalString)
         continue;
-      const Indentations indent{stringParas()[paraIndex], para, lineIndex, scaleInfo_};
+      const Indentations indent{stringParas()[para.paragraphIndex], para, lineIndex, scaleInfo_};
       const Float64 maxWidth = frameWidth - indent.left - indent.right;
       if (maxWidth <= line.width)
         continue;

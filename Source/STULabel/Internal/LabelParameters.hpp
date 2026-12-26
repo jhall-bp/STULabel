@@ -14,9 +14,16 @@
 
 namespace stu_label {
 
+STU_INLINE
+bool firstCharacterHasExplicitFont(NSAttributedString* __unsafe_unretained __nullable string) {
+  return string.length != 0 && CFAttributedStringGetAttribute((__bridge CFAttributedStringRef)string,
+      0, (__bridge CFStringRef)NSFontAttributeName, nullptr);
+}
+
 /// Preserves an immutable input when all label defaults are already specified.
-NSAttributedString *attributedStringByAddingMissingLabelDefaults(
-    NSAttributedString *__unsafe_unretained attributedString, FunctionRef<UIFont *()> defaultFont);
+NSAttributedString * __nonnull attributedStringByAddingMissingLabelDefaults(
+    NSAttributedString *__unsafe_unretained __nonnull attributedString, FunctionRef<UIFont *()> defaultFont)
+    NS_RETURNS_RETAINED;
 
 struct LabelParametersWithoutSize {
   STUWritingDirection defaultBaseWritingDirection : 1;
@@ -70,8 +77,8 @@ private:
   NSRange highlightRange_{NSRange{0, NSUIntegerMax}};
   RC<CGColor> backgroundColor_;
 public:
-  STUTextFrameDrawingOptions* drawingOptions;
-  STULabelDrawingBlock drawingBlock;
+  STUTextFrameDrawingOptions* __nullable drawingOptions;
+  STULabelDrawingBlock __nullable drawingBlock;
 protected:
   DisplayScale displayScale_{DisplayScale::one()};
   UIEdgeInsets edgeInsets_;

@@ -80,6 +80,35 @@ struct DynamicTypeFontScalingTests {
   }
 
   @Test
+  func missingDefaultsPreserveAdjacentLinksAndExplicitStyles() {
+    let traits = UITraitCollection(preferredContentSizeCategory: .extraExtraLarge)
+    let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
+    let fixed = UIFont.systemFont(ofSize: 13)
+    let text = NSAttributedString([
+      ("A", [.link: "first"]),
+      ("B", [.link: "second"]),
+      ("C", [.foregroundColor: UIColor.red]),
+      ("D", [.font: fixed]),
+      ("E", [.font: fixed, .foregroundColor: UIColor.blue]),
+    ])
+    let expected = NSAttributedString([
+      ("A", [.link: "first", .font: body, .foregroundColor: UIColor.label]),
+      ("B", [.link: "second", .font: body, .foregroundColor: UIColor.label]),
+      ("C", [.font: body, .foregroundColor: UIColor.red]),
+      ("D", [.font: fixed, .foregroundColor: UIColor.label]),
+      ("E", [.font: fixed, .foregroundColor: UIColor.blue]),
+    ])
+    let layer = STULabelLayer()
+    layer.renderingTraitCollection = traits
+    layer.attributedText = text
+    #expect(layer.attributedText == expected)
+    let prerenderer = STULabelPrerenderer(traitCollection: traits)
+    prerenderer.attributedText = text
+    #expect(prerenderer.shapedText.attributedString == expected)
+    #expect(prerenderer.attributedText == text)
+  }
+
+  @Test
   func `enabling font adjustment immediately applies the current category`() {
     let largeTraits = UITraitCollection(preferredContentSizeCategory: .large)
     let accessibilityCategory = UIContentSizeCategory.accessibilityExtraExtraExtraLarge
@@ -512,6 +541,37 @@ struct DynamicTypeFontScalingTests {
     #expect(
       label.font == scaledHelvetica.stu_fontAdjusted(forContentSizeCategory: .extraExtraLarge))
     label.font = nil
+  }
+
+  @Test
+  func alternatingFontsPreserveOtherAttributesAndPartialRunBoundaries() {
+    let small = UITraitCollection(preferredContentSizeCategory: .extraSmall)
+    let fonts = [
+      UIFont.preferredFont(forTextStyle: .body, compatibleWith: small),
+      UIFont.systemFont(ofSize: 17),
+      UIFont.preferredFont(forTextStyle: .headline, compatibleWith: small),
+      UIFont.monospacedSystemFont(ofSize: 14, weight: .bold),
+      UIFont.preferredFont(forTextStyle: .title1, compatibleWith: small),
+    ]
+    let text = NSMutableAttributedString()
+    let expected = NSMutableAttributedString()
+    for i in 0..<16 {
+      let font = fonts[i % fonts.count]
+      let link = "link \(i)"
+      let adjusted = font.stu_fontAdjusted(forContentSizeCategory: .extraLarge)
+      text.append(NSAttributedString(string: "abc", attributes: [.font: font, .link: link]))
+      expected.append(NSAttributedString(string: "abc", attributes: [.font: adjusted, .link: link]))
+    }
+    let original = NSAttributedString(attributedString: text)
+    let copy = text.stu_copyWithFontsAdjusted(forContentSizeCategory: .extraLarge)
+    #expect(copy == expected)
+    #expect(copy !== text)
+    #expect(text == original)
+    for i in [0, text.length - 1] {
+      expected.setAttributes(text.attributes(at: i, effectiveRange: nil), range: NSRange(location: i, length: 1))
+    }
+    text.stu_adjustFonts(in: NSRange(1..<(text.length - 1)), forContentSizeCategory: .extraLarge)
+    #expect(text == expected)
   }
 
   @Test
