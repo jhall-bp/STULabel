@@ -69,5 +69,6 @@ and [Make blazing fast lists and collection views](https://developer.apple.com/v
 
 ## See Also
 
+- <doc:TestingAndBenchmarking>
 - ``STULabelLayer/renderingTraitCollection``
 - ``STULabelPrerenderer/overrideLinkColor``

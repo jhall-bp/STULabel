@@ -1,31 +1,10 @@
-# Release text layout measurements
+# Grapheme normalization measurements
 
-For prerenderer ownership, font adjustment, truncation, hit testing, links and
-selection, select the `STULabel-Release` scheme and test plan. Run `ReviewBenchmarks/textOperations()`
-and `ReviewBenchmarks/textInteraction()` separately in fresh test processes.
+Compare three versions of the grapheme scanner in the October 2026 Release layout benchmark.
 
-For the December 2026 library review, start with the [regression follow-up](2026-12-13-regression-follow-up.md)
-and [follow-up samples](2026-12-13-regression-follow-up.json). See also the original [per-change measurements](2026-12-13-library-review.md)
-and [raw samples](2026-12-13-library-review.json). Run `ReviewBenchmarks/libraryChanges()`
-alone in a fresh Release test process for the targeted comparison. The report describes the
-baseline, run order, test plan and additional rendering checks.
+## Overview
 
-Run `just benchmark 'TextFrameLayoutBenchmarks/preshapedMultilingualLayout()'` from the
-package root. The recipe selects Release and enables the benchmark in the test process.
-In Xcode, select the [package test simulator](../README.md#running-the-tests),
-configure the package scheme's Test action to use Release and the
-[benchmark test plan](../STULabel-Release.xctestplan), then run only the selected method.
-Do not run other tests or background rendering while collecting timings.
-
-The Swift Testing benchmark shapes each string once, warms 500 layouts, then records
-nine samples of 4,000 layouts per workload. Workload order rotates between samples.
-Each timed operation constructs and releases an STUTextFrame at width 120, height 10,000,
-display scale 2, using Helvetica Neue 18 pt. Timings include frame allocation, layout,
-line-count access and autorelease-pool cleanup; they exclude shaping and drawing.
-A printed line-count checksum keeps the result observable. These are measurements,
-not machine-specific pass/fail thresholds.
-
-## Grapheme normalization investigation — 2026-10-17
+Grapheme normalization investigation — 2026-10-17
 
 The earlier Debug observation of an 11.6% emoji-heavy slowdown did **not** reproduce
 as a demonstrated Release regression. Five separate runs per variant gave:
@@ -46,7 +25,7 @@ do not establish equivalence or a repeatable end-to-end improvement.
 Environment: Xcode 27.0 RC, arm64 iPhone 17 Pro simulator, iOS 27.0 (24A434).
 Build logs verified Clang `-Os`, Swift `-O -whole-module-optimization`, and no
 coverage instrumentation. This is simulator evidence, not a physical-device or
-cold-font-cache result. [Raw samples](2026-10-17-release-layout.json) retain run
+cold-font-cache result. [Raw samples](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Benchmarks/2026-10-17-release-layout.json) retain run
 times, checksums and the additional exploratory smoke run. Timings from the full
 correctness-suite run are excluded.
 

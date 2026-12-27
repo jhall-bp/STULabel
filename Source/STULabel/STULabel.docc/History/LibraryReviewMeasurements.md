@@ -1,12 +1,16 @@
-# STULabel performance verification
+# Initial library performance measurements
 
-13 December 2026 · [Triaged review](../docs/STULabel-technical-review.md) · [Raw measurements](2026-12-13-library-review.json)
+Examine the December 2026 comparison before the subsequent regression fixes.
 
-**Historical results.** “Final” in this report refers to the end of the initial review. See the [regression follow-up](2026-12-13-regression-follow-up.md) for the current implementation and direct comparisons with both earlier versions.
+## Overview
+
+13 December 2026 · [Triaged review](doc:TechnicalReview) · [Raw measurements](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Benchmarks/2026-12-13-library-review.json)
+
+**Historical results.** “Final” in this report refers to the end of the initial review. See the [regression follow-up](doc:RegressionFollowUp) for the current implementation and direct comparisons with both earlier versions.
 
 **Keep the layout reuse, bounded accessibility scan and truncation fix.** The public run-font getter improved first use, but increased warm emoji, Indic, CJK and mixed fallback times in all six isolated comparisons. I withdrew it and kept the existing three-entry bounds cache. The original getter's reliance on undocumented offsets remains a platform risk.
 
-The [raw data](2026-12-13-library-review.json) covers 136 Release process launches including exploratory runs. The primary comparison below uses 12 matched pairs. Subsequent experiments added 18 more pairs for the common workloads.
+The [raw data](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Benchmarks/2026-12-13-library-review.json) covers 136 Release process launches including exploratory runs. The primary comparison below uses 12 matched pairs. Subsequent experiments added 18 more pairs for the common workloads.
 
 | Targeted operation | Original, 12 pairs | Final, 12 pairs | Δ, 12 pairs | Original, 30 pairs | Final, 30 pairs | Δ, 30 pairs | Slower pairs |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -16,7 +20,7 @@ The [raw data](2026-12-13-library-review.json) covers 136 Release process launch
 | Truncate with alternating inherited fonts | 8.869 µs | 7.789 µs | −12.2% | 9.242 µs | 8.034 µs | −13.1% | 1/30 |
 | Mixed fallback layout and image bounds | 22.980 µs | 24.061 µs | +4.7% | 23.058 µs | 24.017 µs | +4.2% | 25/30 |
 
-**Open regression.** Mixed fallback layout and image bounds was slower in 11 of 12 pairs. Across all 30 pairs the median increased 4.2% and 25 pairs were slower. [Three follow-up experiments](#mixed-font-bounds-investigation) ruled out two cache expansions and found no benefit from relocating the empty-line checks. The cause remains unresolved.
+**Open regression.** Mixed fallback layout and image bounds was slower in 11 of 12 pairs. Across all 30 pairs the median increased 4.2% and 25 pairs were slower. [Three follow-up experiments](doc:LibraryReviewMeasurements#Mixed-font-bounds-investigation) ruled out two cache expansions and found no benefit from relocating the empty-line checks. The cause remains unresolved.
 
 **Correctness has measurable costs.** In the primary 12 pairs, empty-to-nonempty replacement went from 0.074 µs for stale zero-line metrics to 3.382 µs for a correct one-line layout. Refitting a paragraph cost another 4.710 µs. Moving a link and restoring it cost another 118 ns. Reusing the original immutable link array on the return movement brought the revised implementation from 330 ns in the earlier series to 239 ns here. That last comparison spans different build series.
 
@@ -36,14 +40,14 @@ Xcode MCP ran the Debug suite. Opening the separate baseline workspace through M
 ## How to read the measurements
 
 - **Original** uses production source from `9266b234e5580e6a1e5b55fd51f08b9388ee59ce`. **Final** uses the edited source. Both isolated packages used identical test files and the same existing dependency pins for the final comparison. SHA-256 digests and pin revisions are in the raw file.
-- **Timing** uses Release, Clang `-Os`, Swift `-O -whole-module-optimization`, coverage disabled, one test method per fresh process and serial execution. The targeted [harness](../Tests/STULabelTests/ReviewBenchmarks.swift) ran one warm-up and nine timed batches per workload. Order rotated by seven positions each round. Timed work includes autorelease pool cleanup. Core Animation flushes and JSON printing are outside timing.
+- **Timing** uses Release, Clang `-Os`, Swift `-O -whole-module-optimization`, coverage disabled, one test method per fresh process and serial execution. The targeted [harness](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Tests/STULabelTests/ReviewBenchmarks.swift) ran one warm-up and nine timed batches per workload. Order rotated by seven positions each round. Timed work includes autorelease pool cleanup. Core Animation flushes and JSON printing are outside timing.
 - **Statistics** use each process's median per-operation time, then the median of the process medians. Wall Δ and main-thread CPU Δ compare those two variant medians. Negative means faster. The range gives the smallest and largest percentage changes within individual paired launches. “Slower pairs” counts pairs where the second column of timings is higher. A dash means CPU time was unavailable.
 - **Variability** was substantial on some runs. The first six targeted pairs were followed by six more using unchanged builds. Original ran first in half the pairs. All 12 pairs are included. No slow samples were trimmed. The ranges are descriptive, without a statistical equivalence claim. First-use values cover the first shaped string, then the first frame and image bounds in the process. System font caches can survive a process restart.
 - **Scope** is one targeted operation per row, often involving more than one class. The font getter, line-check placement and bounds cache experiments isolate implementation choices. Other rows compare the full revisions for a particular behavior. They do not attribute every nanosecond to a single line of code.
 
 ## Targeted results
 
-The first column maps to the [finding numbers](../docs/STULabel-technical-review.md). These are **nanoseconds per operation**. The final two rows contain one first-use sample per process.
+The first column maps to the [finding numbers](doc:TechnicalReview). These are **nanoseconds per operation**. The final two rows contain one first-use sample per process.
 
 | Workload | Original (ns) | Final (ns) | Wall Δ | CPU Δ | Paired wall Δ range | Slower pairs |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -87,8 +91,8 @@ The first column maps to the [finding numbers](../docs/STULabel-technical-review
 | --- | --- |
 | 1 | The old empty request produced zero display callbacks. The new one produced one. Replacing measured empty text previously returned zero lines. The fix performs layout and returns one. The nonempty control lays out linked then plain text on both revisions. |
 | 2 | Replacing a short word produced a fitted width of 27 pt originally and 237 pt after correction. The separate plain-inset test returned a 12 pt width difference on both builds. The original skipped refitting the layer itself. The linked test changed the inset, read bounds, restored the inset and read again. The original link moved 0 pt. The corrected link moved 12 pt. |
-| 3 | A consumer's blue override changed the original shared red color. The revised source kept red. The pending color test times configuration, mutation and invalidation, excluding delivery and repainting. The [delivery regression](../Tests/STULabelTests/SharedPrerendererLifecycleTests.swift) checks rejection of stale linked images. |
-| 4 | Both token fixtures read truncated length and measured width. Those checksums match even when the old code published a different token. [Truncation tests](../Tests/STULabelTests/TextFrameTruncationTests.swift) compare the published token with Core Text and check inherited attributes. |
+| 3 | A consumer's blue override changed the original shared red color. The revised source kept red. The pending color test times configuration, mutation and invalidation, excluding delivery and repainting. The [delivery regression](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Tests/STULabelTests/SharedPrerendererLifecycleTests.swift) checks rejection of stale linked images. |
+| 4 | Both token fixtures read truncated length and measured width. Those checksums match even when the old code published a different token. [Truncation tests](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Tests/STULabelTests/TextFrameTruncationTests.swift) compare the published token with Core Text and check inherited attributes. |
 | 5 | Each new mixed frame computes image bounds. Drawing reuses a single frame, clears the bitmap and samples a nonzero pixel. The full pixel comparisons run separately. The five script workloads reuse the shaped string and check line counts. |
 | 6 | The label received synthetic begin, move and cancel events. The touch moved 100 pt with the centered text and zero-duration fades. The runtime class size grew from 712 to 720 bytes. Both standalone labels occupied a 768-byte allocation on this simulator. This excludes subobjects and overlapping fades. |
 | 8 | Configure a layer after a worker has published metrics but before main-queue delivery. Measure 240 × 200 and 120 × 500 separately. Both builds returned heights of 115 and 229 pt respectively. Only the first constraint can reuse the result. This measures the configure-and-measure window, excluding worker execution and image delivery. |
@@ -98,7 +102,7 @@ The first column maps to the [finding numbers](../docs/STULabel-technical-review
 | 12 | Shape mixed-language inputs of the specified UTF-16 lengths. Returned lengths matched. The policy above 4,096 units is unchanged. This benchmark cannot establish a safe universal cutoff. |
 | 17 | Toggle the top inset between 4 and 0 with content and baseline guides installed. The constraint checksum averaged 2 pt on both versions. |
 
-The fixtures are split into [layout](../Tests/STULabelTests/ReviewLayoutBenchmarks.swift), [rendering](../Tests/STULabelTests/ReviewRenderBenchmarks.swift) and [UIKit](../Tests/STULabelTests/ReviewUIBenchmarks.swift) operations. Checksums are recorded for every targeted round. A changed outcome is part of the cost of correcting behavior.
+The fixtures are split into [layout](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Tests/STULabelTests/ReviewLayoutBenchmarks.swift), [rendering](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Tests/STULabelTests/ReviewRenderBenchmarks.swift) and [UIKit](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Tests/STULabelTests/ReviewUIBenchmarks.swift) operations. Checksums are recorded for every targeted round. A changed outcome is part of the cost of correcting behavior.
 
 ## Font lookup experiment
 
@@ -121,11 +125,11 @@ The public variant replaced the guarded byte reads and synthetic line probes wit
 
 **Keep the existing cache.** The primary series detected a cost even though the original font getter was back in place. I ran three further experiments. Each used six blocks with the original source, the final source and one alternative, once in every possible order. The alternative changed only the implementation under investigation. All bounds checksums matched within each workload.
 
-1. **Empty lines** (`bounds`). Moving the empty-line checks out of the shared [line helpers](../Source/STULabel/Internal/GlyphSpan.hpp) into the truncation caller took 23.608 µs for mixed layout and bounds, compared with 23.534 µs in the final source and 22.394 µs originally. The 0.3% increase against the final source ranged from −0.8% to +1.8%. I kept the shared checks.
-2. **Five entries** (`cachetest`). Replacing the [three-entry lookup](../Source/STULabel/Internal/Font.mm#L685-L709) with a move-to-front loop and two extra entries improved mixed text by 7.6% against the final source. It slowed the eight-font case by 7.0% against the original in all six comparisons.
-3. **Eight entries** (`wide`). The larger version sped up the eight-font case, then slowed the twelve-font case by 8.3% against the original in all six comparisons. Against the final source the twelve-font median rose 4.3% with three of six pairs slower. The prototypes also required 64 and 160 additional bytes respectively per active [local cache](../Source/STULabel/Internal/Font.hpp#L427-L466). Neither change is in the library.
+1. **Empty lines** (`bounds`). Moving the empty-line checks out of the shared [line helpers](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Source/STULabel/Internal/GlyphSpan.hpp) into the truncation caller took 23.608 µs for mixed layout and bounds, compared with 23.534 µs in the final source and 22.394 µs originally. The 0.3% increase against the final source ranged from −0.8% to +1.8%. I kept the shared checks.
+2. **Five entries** (`cachetest`). Replacing the [three-entry lookup](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Source/STULabel/Internal/Font.mm#L685-L709) with a move-to-front loop and two extra entries improved mixed text by 7.6% against the final source. It slowed the eight-font case by 7.0% against the original in all six comparisons.
+3. **Eight entries** (`wide`). The larger version sped up the eight-font case, then slowed the twelve-font case by 8.3% against the original in all six comparisons. Against the final source the twelve-font median rose 4.3% with three of six pairs slower. The prototypes also required 64 and 160 additional bytes respectively per active [local cache](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Source/STULabel/Internal/Font.hpp#L427-L466). Neither change is in the library.
 
-The [bounds fixtures](../Tests/STULabelTests/ReviewLayoutBenchmarks.swift) reuse shaped input and construct a fresh frame for each measurement. The eight- and twelve-font inputs cycle through 48 two-letter runs. Times below are medians in **microseconds per operation**. Compare across a single row because the test order and builds differ between experiments. The original and final versions both have three entries.
+The [bounds fixtures](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Tests/STULabelTests/ReviewLayoutBenchmarks.swift) reuse shaped input and construct a fresh frame for each measurement. The eight- and twelve-font inputs cycle through 48 two-letter runs. Times below are medians in **microseconds per operation**. Compare across a single row because the test order and builds differ between experiments. The original and final versions both have three entries.
 
 | Cache tested | Workload | Original | Final | Trial | Final vs original | Trial vs original | Trial vs final |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -143,7 +147,7 @@ The last series reversed the direction of the mixed fallback result and included
 
 ## Extended checks
 
-These are **microseconds per operation** from the [rendering and handoff fixtures](../Tests/STULabelTests/RenderTaskBenchmarks.swift) and [longer multilingual benchmark](../Tests/STULabelTests/TextFrameLayoutBenchmarks.swift). Each launch ran independently. Layout excludes shaping and drawing. Cancellation measures the time from resuming the blocked worker until it releases the finder.
+These are **microseconds per operation** from the [rendering and handoff fixtures](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Tests/STULabelTests/RenderTaskBenchmarks.swift) and [longer multilingual benchmark](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Tests/STULabelTests/TextFrameLayoutBenchmarks.swift). Each launch ran independently. Layout excludes shaping and drawing. Cancellation measures the time from resuming the blocked worker until it releases the finder.
 
 | Workload | Original (µs) | Final (µs) | Wall Δ | CPU Δ | Paired wall Δ range | Slower pairs |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -164,8 +168,8 @@ All extended checksums matched. Every cancellation sample called the finder once
 
 ## Reproducing the comparison
 
-1. Prepare two package directories with the same manifest, dependency pins, [test tree](../Tests) and linked test resources. Use the original revision's `Source` in one and the edited `Source` in the other. Use a separate build folder per variant. Keep the simulator and build settings identical.
-2. Select Release and the [benchmark plan](../STULabel-Release.xctestplan), or set `STU_LAYOUT_BENCHMARKS=1` in the test process. Build once per variant. Run only one of the following methods in each fresh process.
+1. Prepare two package directories with the same manifest, dependency pins, [test tree](https://github.com/jhall-bp/STULabel/tree/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Tests) and linked test resources. Use the original revision's `Source` in one and the edited `Source` in the other. Use a separate build folder per variant. Keep the simulator and build settings identical.
+2. Select Release and the [benchmark plan](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/STULabel-Release.xctestplan), or set `STU_LAYOUT_BENCHMARKS=1` in the test process. Build once per variant. Run only one of the following methods in each fresh process.
    - `ReviewBenchmarks/libraryChanges()` for 31 core workloads, four additional bounds controls and first-use observations. The primary series used the 31 core workloads, `cachetest` added three controls and `wide` added the fourth. Omit the newer `05/fallback-layout-only` control to reproduce the initial harness.
    - `TextFrameLayoutBenchmarks/preshapedMultilingualLayout()` for 500 warm-ups and nine samples of 4,000 layouts per script
    - `RenderTaskBenchmarks/renderingAndCancellation()` for 100 warm-ups and nine samples of 500 operations, plus 15 cancellation samples after two warm-ups

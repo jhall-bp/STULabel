@@ -31,3 +31,7 @@ time available to prepare a cell varies, see <doc:ChoosingWhatToPrefetch>.
 - ``STUShapedString``
 - ``STUTextFrame``
 - ``STUTextFrameOptions``
+
+### Working with the project
+
+- <doc:TestingAndBenchmarking>

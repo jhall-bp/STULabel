@@ -116,7 +116,7 @@ The STULabel source contains an [LLDB Python script](Source/STULabel/stu_label_l
   
 ## Running the tests
 
-Open the package in Xcode 27.2, select the `STULabel-Package` scheme and the **iPhone 18 Pro (iOS 27.2)** simulator, then run the tests. CI runs `just test` on the same simulator for all three test targets (Swift, Objective-C ARC, and Objective-C no-ARC). `just test-fast` and the [Release benchmarks](Benchmarks/README.md) use it too.
+Open the package in Xcode 27.2, select the `STULabel-Package` scheme and the **iPhone 18 Pro (iOS 27.2)** simulator, then run the tests. CI runs `just test` on the same simulator for all three test targets (Swift, Objective-C ARC, and Objective-C no-ARC). `just test-fast` and the [Release benchmarks](Source/STULabel/STULabel.docc/Articles/TestingAndBenchmarking.md) use it too.
 
 The iOS image references were recorded on iOS 27.0 and verified on iOS 27.2. Cases with different native rendering use separate `.macCatalyst.png` references reviewed on macOS 27.3. Core Text font rasterization can change glyph-edge pixels across OS versions. Reproduce any differences on the corresponding platform before changing reference images or tolerances.
 
@@ -134,7 +134,7 @@ If you have a question regarding the use of STULabel, e.g. how to accomplish a c
 
 `STUShapedString` lets you shape text once and lay it out at different widths. An `STUTextFrame` stores the result of a layout so you can draw it again, for example with a different highlight. Automatic text scaling increases the available layout width and scales the result when drawing. This lets the layout reuse the attributed string and its fonts.
 
-The [Release benchmarks](Benchmarks/README.md) measure specific workloads. To compare `STULabel`, `UILabel` and `UITextView` on your own device, use the label benchmark in the Demo app.
+The [Release benchmarks](Source/STULabel/STULabel.docc/Articles/TestingAndBenchmarking.md) measure specific workloads. To compare `STULabel`, `UILabel` and `UITextView` on your own device, use the label benchmark in the Demo app.
 
 ### Dynamic Type
 
