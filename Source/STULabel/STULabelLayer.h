@@ -8,102 +8,118 @@
 
 @protocol STULabelLayerDelegate;
 
-/// @note This class must only be used on the main thread.
-/// @note
-/// @c encodeWithCoder: (@c encode(with:)) only calls the superclass method and doesn't encode
-/// any of the @c STULabelLayer properties itself.
+/// A Core Animation layer that lays out and draws attributed text.
+///
+/// Use this layer only on the main thread. Keep `renderingTraitCollection` up to date
+/// when using it outside an `STULabel` view.
+///
+/// > Note: `encodeWithCoder:` (`encode(with:)`) encodes only the superclass state.
 STU_EXPORT
 @interface STULabelLayer : STULayerWithNullDefaultActions
 
+/// The object that receives layer layout and display callbacks.
 @property (nonatomic, weak, nullable) NSObject<STULabelLayerDelegate> *labelLayerDelegate;
 
-/// Default value: false
+/// A Boolean value that enables asynchronous display. The default is `false`.
+///
+/// Set this before configuring the layer. An asynchronous layer requires a frozen prerenderer.
 @property (nonatomic) bool displaysAsynchronously;
 
 /// The traits used for rendering, including resolving semantic colors.
 ///
-/// A @c STULabel automatically keeps this property synchronized with its trait collection.
-/// Code that uses an @c STULabelLayer directly must update this property when the layer's
+/// A `STULabel` automatically keeps this property synchronized with its trait collection.
+/// Code that uses an `STULabelLayer` directly must update this property when the layer's
 /// rendering environment changes.
 ///
-/// The initial value is @c UITraitCollection.currentTraitCollection.
+/// The initial value is `UITraitCollection.currentTraitCollection`.
 @property (nonatomic, copy, nonnull) UITraitCollection *renderingTraitCollection;
 
+/// Configures the layer with prepared text, reusing compatible layout and drawing work.
+///
+/// If `displaysAsynchronously` is true, the prerenderer must already be frozen by a render call.
+/// The layer can receive an in-progress result when it finishes. Keep `renderingTraitCollection`
+/// in sync with the target environment so the layer can reuse the image.
 - (void)configureWithPrerenderer:(nonnull STULabelPrerenderer *)prerenderer;
 
 /// The attributed string that should be displayed in the label.
 ///
-/// Setting the @c attributedText also sets the values of the @c text, @c font, @c textColor and
-/// @c textAlignment properties. The values of the @c font, @c textColor and
-/// @c textAlignment properties are set to the corresponding attribute values of the first character
+/// Setting the `attributedText` also sets the values of the `text`, `font`, `textColor` and
+/// `textAlignment` properties. The values of the `font`, `textColor` and
+/// `textAlignment` properties are set to the corresponding attribute values of the first character
 /// in the string.
 ///
-/// The label uses the preferred @c UIFontTextStyleBody font resolved for
-/// @c self.renderingTraitCollection and @c UIColor.labelColor for ranges in the attributed string
+/// The label uses the preferred `UIFontTextStyleBody` font resolved for
+/// `self.renderingTraitCollection` and `UIColor.labelColor` for ranges in the attributed string
 /// that have no font or foreground color attribute. Consumer-provided fonts are preserved.
 @property (nonatomic, copy, null_resettable) NSAttributedString *attributedText;
 
+/// The plain text to display. Use `attributedText` to style individual ranges.
 @property (nonatomic, copy, null_resettable) NSString *text;
 
-/// The default value is the preferred @c UIFontTextStyleBody font resolved for
-/// @c self.renderingTraitCollection.
+/// The default value is the preferred `UIFontTextStyleBody` font resolved for
+/// `self.renderingTraitCollection`.
 ///
-/// Changing @c renderingTraitCollection preserves the effective implicit font of existing text.
+/// Changing `renderingTraitCollection` preserves the effective implicit font of existing text.
 /// Assigning replacement text resolves a new implicit default for the current traits. A font
 /// explicitly assigned by the consumer persists across both operations.
 @property (nonatomic, strong, null_resettable) UIFont *font;
 
+/// The foreground color used for plain text.
 @property (nonatomic, strong, null_resettable) UIColor *textColor;
 
+/// The horizontal alignment of the text.
 @property (nonatomic) NSTextAlignment textAlignment;
 
-/// The alignment of text paragraphs whose implicit or explicit @c NSTextAlignment is @c .natural
-/// or @c .justified.
+/// The alignment of text paragraphs whose implicit or explicit `NSTextAlignment` is `.natural`
+/// or `.justified`.
 ///
-/// Default value: @c .leading
+/// Default value: `.leading`
 @property (nonatomic) STULabelDefaultTextAlignment defaultTextAlignment;
 
-/// This value is used for interpreting the @c defaultTextAlignment modes @c .leading and
-/// @c .trailing.
-/// It is also used as the @c defaultBaseWritingDirection when the @c STULabelLayer constructs a
-/// @c STUShapedString.
+/// This value is used for interpreting the `defaultTextAlignment` modes `.leading` and
+/// `.trailing`.
+/// It is also used as the `defaultBaseWritingDirection` when the `STULabelLayer` constructs a
+/// `STUShapedString`.
 ///
-/// The initial value of this property is @c UIApplication.shared.userInterfaceLayoutDirection.
+/// The initial value of this property is `UIApplication.shared.userInterfaceLayoutDirection`.
 ///
-/// If the @c STULabelLayer is owned by a @c STULabel, the label view automatically sets the layer's
-/// @c userInterfaceLayoutDirection to the value of the view's
-/// @c effectiveUserInterfaceLayoutDirection and updates the value when the view's
-/// @c semanticContentAttribute or @c traitCollection change.
+/// If the `STULabelLayer` is owned by a `STULabel`, the label view automatically sets the layer's
+/// `userInterfaceLayoutDirection` to the value of the view's
+/// `effectiveUserInterfaceLayoutDirection` and updates the value when the view's
+/// `semanticContentAttribute` or `traitCollection` change.
 @property (nonatomic) UIUserInterfaceLayoutDirection userInterfaceLayoutDirection;
 
-/// The @c STUShapedString instance used by the label for layout and rendering purposes.
+/// The `STUShapedString` instance used by the label for layout and rendering purposes.
 ///
-/// If necessary, the label lazily constructs the @c STUShapedString from @c self.attributedText
-/// (with the default base writing direction corresponding to @c self.userInterfaceLayoutDirection).
+/// If necessary, the label lazily constructs the `STUShapedString` from `self.attributedText`
+/// (with the default base writing direction corresponding to `self.userInterfaceLayoutDirection`).
 ///
 /// If the attributed text is null, the getter returns an empty shaped string.
 ///
 /// Since text shaping can be a relatively expensive operation, creating the shaped string in
 /// advance on a background thread, e.g. from a collection view prefetch handler, and then
-/// setting the label's @c shapedText instead of the @c attributedText can be an effective
+/// setting the label's `shapedText` instead of the `attributedText` can be an effective
 /// optimization. (If you know the layout width of the label in advance, you could alternatively
-/// use a @c STULabelPrerenderer to reduce the work on the main-thread even further.)
+/// use a `STULabelPrerenderer` to reduce the work on the main-thread even further.)
 @property (nonatomic, strong, null_resettable) STUShapedString *shapedText;
 
-/// Default value: @c .top
+/// The vertical placement of text inside the content insets. The default is `.top`.
 @property (nonatomic) STULabelVerticalAlignment verticalAlignment;
 
+/// The padding around the text in points. The default is `.zero`.
 @property (nonatomic) UIEdgeInsets contentInsets;
 
+/// The padding using leading and trailing edges. The default is `.zero`.
 @property (nonatomic) STUDirectionalEdgeInsets directionalContentInsets;
 
-/// Default value: false
+/// Whether to clip glyphs and decorations to the label bounds. The default is `false`.
 @property (nonatomic) bool clipsContentToBounds;
 
-/// Applies the text frame options while preserving the layer's @c defaultTextAlignment.
+/// Applies the text frame options while preserving the layer's `defaultTextAlignment`.
 /// Pass nil to restore the default label options.
 - (void)setTextFrameOptions:(nullable STUTextFrameOptions *)options;
 
+/// The rules for line height and baseline placement. The default is `.default`.
 @property (nonatomic) STUTextLayoutMode textLayoutMode;
 
 /// The maximum number of lines.
@@ -112,7 +128,7 @@ STU_EXPORT
 /// Default value: 1
 @property (nonatomic) NSInteger maximumNumberOfLines;
 
-/// Default value: @c .end
+/// How to truncate the last visible line. The default is `.end`.
 @property (nonatomic) STULastLineTruncationMode lastLineTruncationMode;
 
 /// If the label's last line is truncated, this string will be inserted into the text at the
@@ -124,31 +140,31 @@ STU_EXPORT
 /// (ignoring any trailing whitespace) will be copied to the truncation token, without overwriting
 /// any attribute already present in the token.
 ///
-/// Default value: @c nil
+/// Default value: `nil`
 @property (nonatomic, copy, nullable) NSAttributedString *truncationToken;
 
-/// Default value: @c nil
+/// An optional callback that adjusts the range of text to remove during truncation.
 @property (nonatomic, nullable) STUTruncationRangeAdjuster truncationRangeAdjuster;
 
-/// Default value: 1
+/// The smallest scale to use when fitting text. The default of `1` disables shrinking.
 @property (nonatomic) CGFloat minimumTextScaleFactor;
 
 /// Default value: 1/128.0 (May change in the future.)
 @property (nonatomic) CGFloat textScaleFactorStepSize;
 
-/// Default value: @c .alignFirstBaseline
+/// Default value: `.alignFirstBaseline`
 @property (nonatomic) STUBaselineAdjustment textScalingBaselineAdjustment;
 
-/// Default value: @c nil
+/// Default value: `nil`
 @property (nonatomic, nullable) STULastHyphenationLocationInRangeFinder lastHyphenationLocationInRangeFinder;
 
-/// The background color displayed by the @c STULabelLayer.
+/// The background color displayed by the `STULabelLayer`.
 @property (nonatomic, nullable) CGColorRef displayedBackgroundColor;
 
-/// The @c CALayer background color, which may be null even though the background color of the
-/// displayed content is @c displayedBackgroundColor.
+/// The `CALayer` background color, which may be null even though the background color of the
+/// displayed content is `displayedBackgroundColor`.
 ///
-/// The @c STULabelLayer will automatically set and clear this property to optimize rendering
+/// The `STULabelLayer` will automatically set and clear this property to optimize rendering
 /// performance.
 STU_DISABLE_CLANG_WARNING("-Wproperty-attribute-mismatch")
 @property (nonatomic, nullable)
@@ -166,6 +182,7 @@ STU_REENABLE_CLANG_WARNING
 /// Default value: true
 @property (nonatomic) bool overrideColorsApplyToHighlightedText;
 
+/// An optional color to use in place of the text's foreground colors.
 @property (nonatomic, strong, nullable) UIColor *overrideTextColor;
 
 @property (nonatomic, strong, nullable) UIColor *overrideLinkColor;
@@ -174,7 +191,7 @@ STU_REENABLE_CLANG_WARNING
 
 @property (nonatomic) STULabelDrawingBlockColorOptions drawingBlockColorOptions;
 
-/// Default value: @c .textLayoutBoundsPlusInsets
+/// Default value: `.textLayoutBoundsPlusInsets`
 @property (nonatomic) STULabelDrawingBounds drawingBlockImageBounds;
 
 /// Default value: false
@@ -183,17 +200,19 @@ STU_REENABLE_CLANG_WARNING
 /// Default value: false
 @property (nonatomic) bool neverUsesExtendedRGBBitmapFormat;
 
-/// Default value: false
+/// Whether to release the shaped string after rendering. The default is `false`.
 @property (nonatomic) bool releasesShapedStringAfterRendering;
 
-/// Default value: false
+/// Whether to release the text frame after rendering when possible. The default is `false`.
 @property (nonatomic) bool releasesTextFrameAfterRendering;
 
+/// Returns a size that fits the given space using the current scaling and truncation settings.
 - (CGSize)sizeThatFits:(CGSize)size;
 
+/// The layout bounds, baselines and scale of the current text.
 @property (nonatomic, readonly) STULabelLayoutInfo layoutInfo;
 
-/// An array with @c STUTextLink objects for every link contained in the label's truncated text.
+/// An array with `STUTextLink` objects for every link contained in the label's truncated text.
 @property (nonatomic, readonly, nonnull) STUTextLinkArray *links;
 
 @property (nonatomic, readonly, nonnull) STUTextFrame *textFrame NS_REFINED_FOR_SWIFT;
@@ -211,8 +230,8 @@ STU_REENABLE_CLANG_WARNING
 @protocol STULabelLayerDelegate <NSObject>
 @optional
 
-/// The proposed value is usually the current value of @c labelLayer.displaysAsynchronously,
-/// but it may be @c false even when @c labelLayer.displaysAsynchronously is @c true if the
+/// The proposed value is usually the current value of `labelLayer.displaysAsynchronously`,
+/// but it may be `false` even when `labelLayer.displaysAsynchronously` is `true` if the
 /// label implementation has determined that synchronous drawing may on this occasion be preferable
 /// to avoid visible flickering.
 - (bool)labelLayer:(nonnull STULabelLayer *)labelLayer shouldDisplayAsynchronouslyWithProposedValue:(bool)proposedValue;
