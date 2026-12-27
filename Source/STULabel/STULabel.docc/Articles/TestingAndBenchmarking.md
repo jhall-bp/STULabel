@@ -69,7 +69,7 @@ multiple launches. Verify the rendered output and work completed before
 interpreting a timing difference. Report variation, failures, skips and missing
 results alongside the measurements. Timing observations are workload-specific.
 
-Use the demo app to check the behavior in a list. A faster operation alone
+Use <doc:UsingTheDemo> to check the behavior in a list. A faster operation alone
 doesn't establish an improvement in frame delivery or energy use.
 
 ## Topics
