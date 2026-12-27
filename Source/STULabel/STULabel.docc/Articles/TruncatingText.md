@@ -44,6 +44,11 @@ every configuration and keep persistent expansion state in the model. Localize
 the token along with your text. The [demo](https://github.com/jhall-bp/STULabel/blob/master/Demo/Demo/Features/TapToReadMoreVC.swift)
 shows expansion and collapse in mixed writing directions.
 
+For a link confined to the token, `rangeInTruncatedString` identifies the
+linked part of the displayed token. Use `rangeInOriginalString` to find the
+text the token replaced. That range can span several paragraphs and excludes
+any line break that remains visible after the token.
+
 ### Keep neighboring content visible
 
 Use ``STUTruncationScope`` to apply separate rules to different paragraphs in a

@@ -202,6 +202,11 @@ struct TruncationTests {
     let links = frame.rectsForAllLinksInTruncatedString(frameOrigin: .zero)
     try #require(links.count == 2)
     #expect(links[0].rangeInTruncatedString == token.rangeInTruncatedString)
+    #expect(links[0].rangeInOriginalString == original)
+    #expect(
+      links.link(
+        matchingAttributeValue: "more", rangeInOriginalString: NSRange(6..<7),
+        rangeInTruncatedString: token.rangeInTruncatedString) === links[0])
     #expect(links[1].rangeInTruncatedString == NSRange(4..<5))
     #expect(links[1].rangeInOriginalString == NSRange(9..<10))
 
@@ -211,6 +216,9 @@ struct TruncationTests {
     let clippedToken = clipped.rangeOfLastTruncationToken
     #expect(clippedToken.rangeInTruncatedString == NSRange(1..<2))
     #expect(clipped.rangeInOriginalString(for: clippedToken) == NSRange(1..<7))
+    let clippedLinks = clipped.rectsForAllLinksInTruncatedString(frameOrigin: .zero)
+    try #require(clippedLinks.count == 1)
+    #expect(clippedLinks[0].rangeInOriginalString == original)
     for i in 1..<7 {
       #expect(clipped.index(forUTF16IndexInOriginalString: i, indexInTruncationToken: 0) == clippedToken.lowerBound)
     }

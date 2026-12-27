@@ -284,8 +284,10 @@ STUTextLinkArrayWithTextFrameOrigin *__nonnull STUTextLinkArrayCreateWithTextFra
       }
       rangeInOriginalString.start = style->stringIndex();
     }
-    if (!paragraphs[ranges.last.paragraphIndex].excisedRangeInOriginalString().contains(rangeInOriginalString.end -
-                                                                                        1)) {
+    const auto &lastParagraph = paragraphs[ranges.last.paragraphIndex];
+    if (lastParagraph.excisedRangeInOriginalString().contains(rangeInOriginalString.end - 1)) {
+      rangeInOriginalString.end = lastParagraph.lastParagraphOfExcision().excisedRangeInOriginalString().end;
+    } else {
       const TextStyle *style = ranges.last.nonOverriddenStyle();
       do
         style = &style->next();
