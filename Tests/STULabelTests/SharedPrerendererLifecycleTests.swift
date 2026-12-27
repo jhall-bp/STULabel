@@ -50,6 +50,32 @@ struct SharedPrerendererLifecycleTests {
     #expect(textAttribute == nil)
   }
 
+  @Test
+  func cancellingWhileResolvingDrawingColorsSkipsDrawing() throws {
+    @MainActor final class Owner {
+      var renderer: STULabelPrerenderer?
+    }
+    let owner = Owner()
+    var work: (() -> Void)?
+    autoreleasepool {
+      let renderer = STULabelPrerenderer(traitCollection: .current)
+      renderer.setSize(size, contentInsets: .zero)
+      renderer.attributedText = NSAttributedString(string: "Cancelled")
+      _ = renderer.sizeThatFits
+      renderer.overrideTextColor = UIColor { [weak owner] _ in
+        MainActor.assumeIsolated { owner?.renderer = nil }
+        return .red
+      }
+      renderer.drawingBlock = { _ in Issue.record("Drew a cancelled prerender") }
+      renderer.render(scheduler: { context, run in work = { run(context) } })
+      owner.renderer = renderer
+    }
+    // Run on the main actor so color resolution can release the last owner mid-render.
+    let run = try #require(work)
+    run()
+    #expect(owner.renderer == nil)
+  }
+
   @Test(arguments: [false, true])
   func theLastWaitingLayerKeepsThePrerendererAlive(untilDelivery: Bool) async throws {
     let first = STULabelLayer()

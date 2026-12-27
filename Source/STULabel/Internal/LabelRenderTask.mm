@@ -102,7 +102,8 @@ void LabelRenderTask::renderImageInCurrentTraitCollection(const STUCancellationF
                                          allowExtendedRGBBitmapFormat_,
                                          true,
                                          cancellationFlag);
-  if (renderInfo_.mode != LabelRenderMode::tiledSublayer) {
+  // Measuring glyph bounds can take long enough for the request to be cancelled.
+  if (renderInfo_.mode != LabelRenderMode::tiledSublayer && !renderingIsCancelled_) {
     image_ = createLabelTextFrameImage(textFrame_, renderInfo_, params_, cancellationFlag);
   }
 }
