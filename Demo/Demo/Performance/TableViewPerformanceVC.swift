@@ -588,16 +588,16 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
 
   private var prefetchItems = [Int: AnyObject]()
 
-  private class PrefetchLayoutItem {
+  // The work item must not inherit the controller's main-actor isolation.
+  private nonisolated final class PrefetchLayoutItem {
     private let prerenderer: STULabelPrerenderer
     private var workItem: DispatchWorkItem?
 
-    init(_ prerenderer: STULabelPrerenderer, startAsyncLayout: Bool) {
+    init(_ prerenderer: STULabelPrerenderer) {
       self.prerenderer = prerenderer
-      if startAsyncLayout {
-        workItem = DispatchWorkItem(qos: .userInitiated, block: { _ = prerenderer.textFrame })
-        DispatchQueue.global(qos: .userInitiated).async(execute: workItem!)
-      }
+      let workItem = DispatchWorkItem(qos: .userInitiated) { _ = prerenderer.textFrame }
+      self.workItem = workItem
+      DispatchQueue.global(qos: .userInitiated).async(execute: workItem)
     }
 
     func await() -> STULabelPrerenderer {
@@ -648,7 +648,7 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
         prerenderer.renderAsync(on: DispatchQueue.global(qos: .userInitiated))
         prefetchItems[index] = prerenderer
       } else {
-        prefetchItems[index] = PrefetchLayoutItem(prerenderer, startAsyncLayout: true)
+        prefetchItems[index] = PrefetchLayoutItem(prerenderer)
       }
     }
   }
