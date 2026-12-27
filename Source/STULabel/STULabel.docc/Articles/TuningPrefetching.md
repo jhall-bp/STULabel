@@ -36,12 +36,18 @@ sized rows. Pass it directly to `renderAsync(on:)`. Keep explicit requests for
 visible content independent of that queue. Avoid creating a queue per row or
 enclosing the render call in another dispatch block that retains the renderer.
 
-In matched Release simulator runs with rapid reversals, the serial queue reduced
-CPU time per displayed row across four demo configurations taken together.
-These included emoji, Hindi and Chinese, with a second Chinese run using manual
-row sizing. Some of the busiest intervals used more main-thread CPU. Many
-cancelled requests had already finished drawing. The comparison changed the
+In matched Release simulator runs with **Prefetch rendering** enabled, the
+serial queue reduced CPU time per displayed row across four demo configurations
+taken together. These included emoji, Hindi and Chinese, with a second Chinese
+run using manual row sizing. The comparison changed only the image prefetch
 queue and kept the ARC implementation fixed.
+
+Check abrupt jumps as well as reversals. In a separate comparison with manual
+sizing, the serial queue reduced average CPU per row, but the 95th percentile
+of main-thread CPU time between display callbacks rose. Include rows that
+UIKit didn't prefetch in your measurements. In one serial run, four of those
+rows still lacked an image at the next callback. All four had one by the
+following callback.
 
 For a burst of long articles, the same queue delayed useful images behind other
 work. If a newly visible cell often waits, compare the shared concurrent queue at

@@ -61,10 +61,15 @@ The checks above allow the synchronous measurement to finish if it has already
 begun. Avoid touching the renderer on another thread during measurement.
 
 The returned `sizeThatFits.height` already includes the label's insets. Add only
-the vertical space outside the label to calculate the row height. If the result
-hasn't arrived when UIKit needs an exact height, measure from the model with a
-separate object or let a self-sizing cell do the work. Waiting on the main thread
-for queued work can stall scrolling.
+the vertical space outside the label to calculate the row height.
+
+If UIKit needs the result before measurement finishes, avoid waiting on the
+main thread. Choose a fallback based on what UIKit needs.
+
+- **A cell.** Configure the label from the current model, even for a self-sizing
+  cell. Cancel the pending measurement and ignore any late result for that request.
+- **An exact height.** Measure from the model with a separate prerenderer.
+  Keep that layout for the cell if its content and constraints still match.
 
 ### Hand off a layout or an image
 

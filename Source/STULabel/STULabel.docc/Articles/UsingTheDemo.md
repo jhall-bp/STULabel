@@ -34,8 +34,12 @@ displays text when a cell needs it. It doesn't start prefetching.
 4. Repeat with a different script or row sizing mode. To isolate asynchronous
    display, vary just that switch in a separate comparison.
 
-The demo can wait for a layout-only request when it needs an exact size.
-For a nonblocking sizing path in an app, see <doc:ChoosingWhatToPrefetch>.
+With **Prefetch layout** on and **Prefetch rendering** off, the demo waits on
+the main thread if a cell needs a layout that's still in progress. This can
+happen in `tableView(_:cellForRowAt:)` even with **Auto Layout** on. With
+manual sizing, `tableView(_:heightForRowAt:)` can also wait for the layout.
+For ways to handle an unfinished request in your app, see <doc:ChoosingWhatToPrefetch>.
+
 The switches change scheduling and work performed. Comparing two ownership
 implementations requires separate builds with identical settings and inputs.
 
