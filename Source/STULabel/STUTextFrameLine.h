@@ -21,19 +21,19 @@ typedef struct STURunGlyphIndex
   int32_t glyphIndex;
 } STURunGlyphIndex;
 
-/// Contains layout information for a single line in a @c STUTextFrame.
+/// Contains layout information for a single line in a `STUTextFrame`.
 ///
-/// @note All coordinates and sizes are not yet scaled by the @c textScaleFactor of the
-///       @c STUTextFrame.
+/// > Note: All coordinates and sizes are not yet scaled by the `textScaleFactor` of the
+/// > `STUTextFrame`.
 ///
-/// @note All functions accepting a pointer to a @c STUTextFrameLine instance assume that the
-///       instance is owned by a @c STUTextFrame. Never pass a pointer to a copied or manually
-///       created @c STUTextFrameLine struct instance.
+/// > Note: All functions accepting a pointer to a `STUTextFrameLine` instance assume that the
+/// > instance is owned by a `STUTextFrame`. Never pass a pointer to a copied or manually
+/// > created `STUTextFrameLine` struct instance.
 ///
-/// The line's typographic metrics are aggregated from the @c UIFont metrics and baseline offsets
+/// The line's typographic metrics are aggregated from the `UIFont` metrics and baseline offsets
 /// of the line's styled text ranges as follows:
 ///
-/// @code
+/// ```text
 ///   rangeAscentᵢ  =  rangeᵢ.font.ascender  + rangeᵢ.baselineOffset
 ///   rangeDescentᵢ = -rangeᵢ.font.descender - rangeᵢ.baselineOffset
 ///   rangeLeadingᵢ =  rangeᵢ.font.leading
@@ -46,7 +46,7 @@ typedef struct STURunGlyphIndex
 ///   descentₙ = max(descentₙ₋₁, rangeDescentₙ)
 ///   leadingₙ = 2*max(max(ascentₙ₋₁  + leadingₙ₋₁/2, rangeAscentₙ  + rangeLeadingₙ/2) - ascentₙ,
 ///                    max(descentₙ₋₁ + leadingₙ₋₁/2, rangeDescentₙ + rangeLeadingₙ/2) - descentₙ)
-/// @endcode
+/// ```
 typedef struct NS_REFINED_FOR_SWIFT STUTextFrameLine
 {
 
@@ -60,12 +60,12 @@ typedef struct NS_REFINED_FOR_SWIFT STUTextFrameLine
   /// including any text that was replaced with a truncation token, excluding any trailing
   /// whitespace.
   ///
-  /// @note If the line contains a truncation token that (also) replaces text after the line's
-  ///       terminator in the original string, the range for that text is NOT included in this
-  ///       range.
+  /// > Note: If the line contains a truncation token that (also) replaces text after the line's
+  /// > terminator in the original string, the range for that text is NOT included in this
+  /// > range.
   STUStartEndRangeI32 rangeInOriginalString;
 
-  /// The UTF-16 code unit range in the @c STUTextFrame.truncatedAttributedString corresponding to
+  /// The UTF-16 code unit range in the `STUTextFrame.truncatedAttributedString` corresponding to
   /// the text of this line, including the text of any truncation token, excluding any trailing
   /// whitespace.
   STUStartEndRangeI32 rangeInTruncatedString;
@@ -99,16 +99,17 @@ typedef struct NS_REFINED_FOR_SWIFT STUTextFrameLine
   /// Indicates whether the trailing whitespace in the original string ends with a line terminator.
   bool isFollowedByTerminatorInOriginalString : 1;
 
-  /// Indicates whether this is the last line in the @c STUTextFrame.
+  /// Indicates whether this is the last line in the `STUTextFrame`.
   bool isLastLine : 1;
 
   /// Indicates whether a hyphen was inserted during line breaking.
   bool hasInsertedHyphen : 1;
 
   /// Indicates whether the line contains a truncation token.
-  /// @note A line may have a truncation token even though the line itself wasn't truncated.
-  ///       In that case the truncation token indicates that one or more following lines were
-  ///       removed.
+  ///
+  /// > Note: A line may have a truncation token even though the line itself wasn't truncated.
+  /// > In that case the truncation token indicates that one or more following lines were
+  /// > removed.
   bool hasTruncationToken : 1;
 
   bool isTruncatedAsRightToLeftLine : 1;
@@ -124,8 +125,9 @@ typedef struct NS_REFINED_FOR_SWIFT STUTextFrameLine
   /// system.
   double originX;
   /// The Y-coordinate of the line's baseline in the text frame's unscaled coordinate system.
-  /// @note When the line is drawn into a bitmap context, the baseline's Y-coordinate will be
-  ///       rounded up (assuming an upper-left origin) to the next pixel boundary.
+  ///
+  /// > Note: When the line is drawn into a bitmap context, the baseline's Y-coordinate will be
+  /// > rounded up (assuming an upper-left origin) to the next pixel boundary.
   double originY;
 
   // The line's aggregated font metrics (after font substitution).
@@ -218,9 +220,9 @@ typedef struct NS_REFINED_FOR_SWIFT STUTextFrameLine
 /// Returns the text frame range corresponding to the text of this line, including the text of any
 /// truncation token, excluding any trailing whitespace.
 ///
-/// @pre @c line must be a pointer to a valid @c STUTextFrameLine instance owned by a text frame.
-///       Passing in a pointer to a copy of the original instance or to a manually created instance
-///       will lead to undefined behaviour.
+/// `line` must be a pointer to a valid `STUTextFrameLine` instance owned by a text frame.
+/// Passing in a pointer to a copy of the original instance or to a manually created instance
+/// will lead to undefined behaviour.
 //  (This precondition is currently unnecessary, but may be needed in the future.)
 NS_REFINED_FOR_SWIFT
 STU_INLINE STUTextFrameRange STUTextFrameLineGetRange(const STUTextFrameLine *__nonnull line)
@@ -231,31 +233,26 @@ STU_INLINE STUTextFrameRange STUTextFrameLineGetRange(const STUTextFrameLine *__
                                      .lineIndex = (uint32_t)line->lineIndex}};
 }
 
-/// @pre @c line must be a pointer to a valid @c STUTextFrameLine instance owned by a text frame.
-///       Passing in a pointer to a copy of the original instance or to a manually created instance
-///       will lead to undefined behaviour.
+/// `line` must be a pointer to a valid `STUTextFrameLine` instance owned by a text frame.
+/// Passing in a pointer to a copy of the original instance or to a manually created instance
+/// will lead to undefined behaviour.
 CGFloat STUTextFrameLineGetXHeight(const STUTextFrameLine *__nonnull line) NS_REFINED_FOR_SWIFT;
 
-/// @pre @c line must be a pointer to a valid @c STUTextFrameLine instance owned by a text frame.
-///       Passing in a pointer to a copy of the original instance or to a manually created instance
-///       will lead to undefined behaviour.
+/// `line` must be a pointer to a valid `STUTextFrameLine` instance owned by a text frame.
+/// Passing in a pointer to a copy of the original instance or to a manually created instance
+/// will lead to undefined behaviour.
 CGFloat STUTextFrameLineGetCapHeight(const STUTextFrameLine *__nonnull line) NS_REFINED_FOR_SWIFT;
 
-/// @param xOffset
-///  The X offset from the origin of the line in the unscaled coordinate system of the text frame.
-/// @returns
-///  The range of the grapheme cluster associated with the glyph whose typographic bounds contain
-///  the specified X-coordinate. The returned bounds are relative to the line's origin in the
-///  unscaled coordinate system of the text frame.
-/// @pre
-///  `0 <= x && x <= line->width`
-/// @note
-///  The allowed range of the `x` argument currently does not contain the X bounds of any trailing
-///  whitespace. If `x == line.x + line.width`, the range of the rightmost non-trailing-whitespace
-///  grapheme cluster is returned.
-/// @pre `line` must be a pointer to a valid `STUTextFrameLine` instance owned by a text frame.
-///       Passing in a pointer to a copy of the original instance or to a manually created instance
-///       will lead to undefined behaviour.
+/// Finds the grapheme cluster at an offset from the line's origin.
+///
+/// The valid range excludes trailing whitespace. At `line->width`, the result is the
+/// rightmost grapheme cluster before trailing whitespace.
+///
+/// @param line A valid line owned by a text frame. Passing a copy or a manually created line
+///   causes undefined behavior.
+/// @param xOffset The unscaled horizontal offset, from zero through `line->width` inclusive.
+/// @returns The range of the grapheme cluster whose glyph covers the offset. Its bounds are
+///   relative to the line's origin in the unscaled coordinate system of the text frame.
 STUTextFrameGraphemeClusterRange
 STUTextFrameLineGetRangeOfGraphemeClusterAtXOffset(const STUTextFrameLine *__nonnull line, double xOffset);
 

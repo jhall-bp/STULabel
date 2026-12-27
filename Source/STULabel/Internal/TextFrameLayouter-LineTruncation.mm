@@ -51,40 +51,35 @@ getAttributesThatApplyToWholeRangeIgnoringTrailingWhitespace(const NSAttributedS
 
   if (attributesRange.end < fullRange.end) {
     const NSStringRef &string = attributedString.string;
-    TempVector<Range<Int>, 3> paraRangeVector;
     // Start and middle truncation can leave a visible suffix in this paragraph.
     const Int firstEnd = min(fullRange.end, firstParaTrailingWhitespaceIndex);
-    if (fullRange.start < firstEnd) {
-      paraRangeVector.append(Range{fullRange.start, firstEnd});
-    }
-    for (Int i = secondParaStartIndex; i < fullRange.end;) {
-      const Int i3 = string.indexOfFirstUTF16CharWhere({i, fullRange.end}, isLineTerminator);
-      const Int i2 = string.indexOfTrailingWhitespaceIn({i, i3});
-      if (i < i2) {
-        paraRangeVector.append(Range{i, i2});
-      }
-      i = i3;
-      if (i + 1 >= fullRange.end)
-        break;
-      i += string.hasCRLFAtIndex(i) ? 2 : 1;
-    }
-    const auto &paraRanges = paraRangeVector; // The block should only capture this const reference.
     [attributes enumerateKeysAndObjectsUsingBlock:^(
                     NSAttributedStringKey __unsafe_unretained key, id __unsafe_unretained value, BOOL *) {
-      for (const Range<Int> &paraRange : paraRanges) {
-        const Range<UInt> range{paraRange};
-        NSRange otherRange;
-        const id otherValue = [attributedString.attributedString attribute:key
-                                                                   atIndex:range.start
-                                                     longestEffectiveRange:&otherRange
-                                                                   inRange:range];
-        if (range != otherRange || !equal(value, otherValue)) {
-          if (!mutableAttributes) {
-            mutableAttributes = [attributes mutableCopy];
-          }
-          [mutableAttributes removeObjectForKey:key];
-          return;
+      // A single attribute can span many paragraphs and unrelated style changes.
+      // Check only the text after its last match, skipping trailing whitespace.
+      Int matchedEnd = attributesRange.end;
+      const auto matches = [&](Int start, Int end) {
+        if (start >= end || matchedEnd >= end) return true;
+        const id other = attributedString.attributeAtStartOf(
+            key, {max(start, matchedEnd), fullRange.end}, OutEndOfLongestEffectiveRange{matchedEnd});
+        return matchedEnd >= end && equal(value, other);
+      };
+      bool keep = matches(fullRange.start, firstEnd);
+      for (Int i = secondParaStartIndex; keep && matchedEnd < fullRange.end && i < fullRange.end;) {
+        // Resume at the start of the line containing the change. Whitespace
+        // before the change can make the rest of that line insignificant.
+        if (i < matchedEnd) {
+          i = string.indexOfEndOfLastCodePointWhere({i, matchedEnd}, [](Char32 cp) {
+            return cp <= 0xFFFF && isLineTerminator(static_cast<Char16>(cp));
+          });
         }
+        const Int end = string.indexOfFirstUTF16CharWhere({i, fullRange.end}, isLineTerminator);
+        keep = matches(i, string.indexOfTrailingWhitespaceIn({i, end}));
+        i = end + (string.hasCRLFAtIndex(end) ? 2 : 1);
+      }
+      if (!keep) {
+        if (!mutableAttributes) mutableAttributes = [attributes mutableCopy];
+        [mutableAttributes removeObjectForKey:key];
       }
     }];
   }
@@ -180,9 +175,10 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
   const Int32 start = line.rangeInOriginalString.start;
   STU_DEBUG_ASSERT(stringEndIndex >= paraTerminatorIndex);
   line.isFollowedByTerminatorInOriginalString = para.paragraphTerminatorInOriginalStringLength != 0;
-  const Int maxEnd =
-      attributedString_.string.indexOfFirstUTF16CharWhere(Range{start, stringEndIndex}, isLineTerminator);
-  STU_DEBUG_ASSERT(maxEnd <= paraTerminatorIndex);
+  const Int32 firstBreak = stringParas()[para.paragraphIndex].firstLineTerminatorIndex;
+  const Int maxEnd = start <= firstBreak
+                         ? min(firstBreak, paraTerminatorIndex)
+                         : attributedString_.string.indexOfFirstUTF16CharWhere({start, paraTerminatorIndex}, isLineTerminator);
   const Int terminatorEndIndex = maxEnd == paraTerminatorIndex
                                      ? para.rangeInOriginalString.end
                                      : maxEnd + 1; // The line-only terminator can't be "\r\n".
@@ -384,7 +380,7 @@ void TextFrameLayouter::truncateLine(TextFrameLine &line,
         }
       }
       tokenAttributes = getAttributesThatApplyToWholeRangeIgnoringTrailingWhitespace(
-          attributedString_, font, excisedRange, para.rangeInOriginalString.start, end, maxEnd);
+          attributedString_, font, excisedRange, para.rangeInOriginalString.start, end, terminatorEndIndex);
       tokenAttributesExcisedRange = excisedRange;
     }
   }

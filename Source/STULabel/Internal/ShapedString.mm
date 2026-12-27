@@ -79,29 +79,17 @@ static ScanStatus scanAttributedString(NSAttributedString *__unsafe_unretained _
   while (start != stringLength) {
     ShapedString::Paragraph &para = paragraphs.append(uninitialized);
 
-    // Find the end of the paragraph.
-    bool isCR = false;
-    Int32 end = narrow_cast<Int32>(
-        attributedString.string.indexOfFirstUTF16CharWhere(Range{start, stringLength}, [&isCR](Char16 ch) -> bool {
-          switch (ch) {
-          case 0xD: // CR
-            isCR = true;
-            // Fall through.
-            [[fallthrough]];
-          case 0xA:    // LF
-          case 0x2029: // PS
-            return true;
-          default:
-            return false;
-          }
-        }));
+    // Truncation needs the first line break, which can precede the paragraph break.
+    para.firstLineTerminatorIndex = narrow_cast<Int32>(
+        attributedString.string.indexOfFirstUTF16CharWhere({start, stringLength}, isLineTerminator));
+    Int32 end = para.firstLineTerminatorIndex;
+    if (end < stringLength) {
+      end = narrow_cast<Int32>(attributedString.string.indexOfFirstUTF16CharWhere(
+          {end, stringLength}, [](Char16 ch) { return ch == '\r' || ch == '\n' || ch == 0x2029; }));
+    }
     const Int32 terminatorStart = end;
     if (end < stringLength) {
-      end += 1;
-      if (isCR && end < stringLength && attributedString.string[end] == '\n') {
-        // This is a CR LF terminator.
-        end += 1;
-      }
+      end += attributedString.string.hasCRLFAtIndex(end) ? 2 : 1;
     }
     para.stringRange.start = start;
     para.stringRange.end = end;

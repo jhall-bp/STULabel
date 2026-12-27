@@ -163,9 +163,12 @@ void TextFrameLayouter::layoutAndScale(Size<Float64> frameSize,
                          (estimatedScale.isAccurate && options.lastLineTruncationMode == STULastLineTruncationModeClip);
   const CGFloat initialScaleFactor =
       max(state.lowerBound, roundDown ? roundDownScale(estimatedScale.value) : roundScale(estimatedScale.value));
-  if (estimatedScale.isAccurate || initialScaleFactor == state.lowerBound) {
-    updateScaleInfo(initialScaleFactor);
+  const auto layoutAtFinalScale = [&](CGFloat scale) {
+    updateScaleInfo(scale);
     layout(state.inverselyScaledFrameSize, state.scaleInfo, maxLineCount, options);
+  };
+  if (estimatedScale.isAccurate || initialScaleFactor == state.lowerBound) {
+    layoutAtFinalScale(initialScaleFactor);
     // Scaling cannot remove forced line breaks. Accept their required truncation once
     // the constrained layout fits, instead of searching for an impossible untruncated fit.
     if (isCancelled() || initialScaleFactor == state.lowerBound ||
@@ -177,19 +180,16 @@ void TextFrameLayouter::layoutAndScale(Size<Float64> frameSize,
     }
   }
 
-  const auto updateScaleInfoAndLayout = [&](CGFloat scale) {
+  // Measure the entire text at every trial scale. The first step above the
+  // requested minimum can still clip, making a partial layout look like a fit.
+  const auto tryScale = [&](CGFloat scale) {
     updateScaleInfo(scale);
-    Float64 height = unlimitedHeight;
-    Int32 lineCount = maxValue<Int32>;
-    if (scale <= minTextScaleFactor) {
-      height = state.inverselyScaledFrameSize.height;
-      lineCount = maxLineCount;
-    }
-    layout(Size{state.inverselyScaledFrameSize.width, height}, state.scaleInfo, lineCount, options);
+    layout(Size{state.inverselyScaledFrameSize.width, unlimitedHeight}, state.scaleInfo, maxValue<Int32>, options);
     inverselyScaledFrameSize_.height = state.inverselyScaledFrameSize.height;
   };
   const auto fits = [&] {
-    if (lines_.count() > maxLineCount)
+    // Cancellation can leave the current paragraph's line range incomplete.
+    if (isCancelled() || lines_.count() > maxLineCount)
       return false;
     const Float64 height = heightWithMinimalSpacingBelowLastBaseline(*this);
     return height <= state.maxInverselyScaledHeight;
@@ -225,7 +225,7 @@ void TextFrameLayouter::layoutAndScale(Size<Float64> frameSize,
       if (state.lowerBoundLayoutIsSaved) {
         restoreLayoutFrom(std::move(state.lowerBoundLayout));
       } else {
-        updateScaleInfoAndLayout(state.lowerBound);
+        layoutAtFinalScale(state.lowerBound);
       }
       return false;
     }
@@ -233,14 +233,14 @@ void TextFrameLayouter::layoutAndScale(Size<Float64> frameSize,
   };
 
   if (!estimatedScale.isAccurate) {
-    updateScaleInfoAndLayout(initialScaleFactor);
+    tryScale(initialScaleFactor);
   }
 
   CGFloat nextScale;
   if (!estimatedScale.isAccurate && fits()) {
     if (!updateLowerBound())
       return;
-    updateScaleInfoAndLayout(state.lowerBound + accuracy);
+    tryScale(state.lowerBound + accuracy);
     if (!fits()) {
       restoreLayoutFrom(std::move(state.lowerBoundLayout));
       return;
@@ -252,7 +252,7 @@ void TextFrameLayouter::layoutAndScale(Size<Float64> frameSize,
     if (!updateUpperBound())
       return;
     if (hasStepSize) {
-      updateScaleInfoAndLayout(state.upperBound - accuracy);
+      tryScale(state.upperBound - accuracy);
       if (fits())
         return;
       if (!updateUpperBound())
@@ -264,7 +264,7 @@ void TextFrameLayouter::layoutAndScale(Size<Float64> frameSize,
     if (hasStepSize) {
       nextScale = roundScale(nextScale);
     }
-    updateScaleInfoAndLayout(nextScale);
+    tryScale(nextScale);
     if (fits()) {
       if (!updateLowerBound())
         return;
@@ -418,10 +418,8 @@ auto TextFrameLayouter::estimateScaleFactorNeededToFit(Float64 frameHeight,
   if (STU_UNLIKELY(mayExceedMaxWidth_)) {
     const Float64 frameWidth = inverselyScaledFrameSize_.width;
     const Float64 inverseScale = scaleInfo_.inverseScale;
-    Int32 lineIndex = 0;
-    for (auto &para : paras_) {
-      if (STU_UNLIKELY(lineIndex == para.lineIndexRange().end))
-        continue;
+    for (Int32 lineIndex = 0; lineIndex < lines.count();) {
+      const auto &para = paras_[lines[lineIndex].paragraphIndex];
       const ShapedString::Paragraph &p = stringParas()[para.paragraphIndex];
       Float64 initialExtraIndent = 0;
       Float64 nonInitialExtraIndent = 0;
@@ -680,11 +678,11 @@ auto TextFrameLayouter::calculateMaxScaleFactorForCurrentLineBreaks(Float64 maxH
   const Float64 frameWidth = inverselyScaledFrameSize_.width;
   const Float64 inverseScale = scaleInfo_.inverseScale;
   bool needsRealignment = false;
-  Int32 i = 0;
-  for (const TextFrameParagraph &para : paras_) {
+  // Only paragraphs with a line in this layout constrain its scale. A clipped
+  // paragraph beyond the last line can still have indices from an earlier trial.
+  for (Int32 i = 0; i < lines_.count();) {
+    const auto &para = paras_[lines_[i].paragraphIndex];
     STU_DEBUG_ASSERT(i == para.lineIndexRange().start);
-    if (STU_UNLIKELY(i == para.lineIndexRange().end))
-      continue;
     switch (para.alignment) {
     case STUParagraphAlignmentRight:
     case STUParagraphAlignmentJustifiedRight:

@@ -28,13 +28,13 @@ NS_SWIFT_NAME(STUTextFrame.DrawingOptions) STU_EXPORT @interface STUTextFrameDra
 /// Default value: `STUTextRange(range: NSRange(location: 0, length: .max), .rangeInOriginalString)`
 @property (nonatomic) STUTextRange highlightRange;
 
-/// @post `self.highlightTextFrameRange == nil`
+/// Sets the highlight range and clears `highlightTextFrameRange`.
 - (void)setHighlightRange:(NSRange)range type:(STUTextRangeType)rangeType NS_SWIFT_NAME(setHighlightRange(_:type:));
 
 /// Sets the specified STUTextFrameRange as the highlight range.
 ///
-/// @note A @c STUTextFrameDrawingOptions instance with a @c STUTextFrameRange highlight range must
-///       only be used together with @c STUTextFrame instances for which the range is valid.
+/// > Note: A `STUTextFrameDrawingOptions` instance with a `STUTextFrameRange` highlight range must
+/// > only be used together with `STUTextFrame` instances for which the range is valid.
 - (void)setHighlightTextFrameRange:(STUTextFrameRange)textFrameRange NS_REFINED_FOR_SWIFT
     NS_SWIFT_NAME(__setHighlightRange(_:));
 // public func setHighlightRange(_ textFrameRange: Range<STUTextFrame.Index>)

@@ -14,7 +14,7 @@ extern const NSAttributedStringKey STUTruncationScopeAttributeName;
 /// A paragraph-level attribute that establishes a separate truncation scope for the attributed
 /// paragraph(s).
 ///
-/// Equality for @c STUTruncationScope instances is defined as pointer equality.
+/// Equality for `STUTruncationScope` instances is defined as pointer equality.
 STU_EXPORT
 @interface STUTruncationScope : NSObject <NSSecureCoding>
 

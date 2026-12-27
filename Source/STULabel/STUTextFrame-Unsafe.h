@@ -16,16 +16,16 @@ STU_EXTERN_C_BEGIN
 
 @interface STUTextFrame () {
 @public
-  /// @note Points into memory owned by the @c STUTextFrame instance.
+  /// Points into memory owned by the `STUTextFrame` instance.
   const struct STUTextFrameData *const data;
 }
 @end
 
 typedef struct STUTextBackgroundSegment STUTextBackgroundSegment;
 
-/// @note All functions accepting a pointer to a @c STUTextFrameData instance assume that the
-///       instance is owned by a @c STUTextFrame. Never pass a pointer to a copied or manually
-///       created @c STUTextFrameData struct instance.
+/// All functions accepting a pointer to a `STUTextFrameData` instance assume that the
+/// instance is owned by a `STUTextFrame`. Never pass a pointer to a copied or manually
+/// created `STUTextFrameData` struct instance.
 typedef struct STUTextFrameData
 {
   int32_t paragraphCount;
@@ -43,18 +43,18 @@ typedef struct STUTextFrameData
   /// If textScaleFactor equals 1, this value is 1 too.
   uint8_t _layoutIterationCount;
   int32_t truncatedStringLength NS_SWIFT_NAME(truncatedStringUTF16Length);
-  /// The range in the original string from which the @c STUTextFrame was created.
+  /// The range in the original string from which the `STUTextFrame` was created.
   STUStartEndRangeI32 rangeInOriginalString;
-  /// The size that was specified when the @c STUTextFrame instance was initialized. This size can
+  /// The size that was specified when the `STUTextFrame` instance was initialized. This size can
   /// be much larger than the layout bounds of the text, particularly if the text frame was created
   ///  by a label view, which may create text frames with e.g. a height of CGFLOAT_MAX.
   CGSize size;
-  /// The displayScale that was specified when the @c STUTextFrame instance was initialized,
-  /// or 0 if the specified value was @c nil or outside the valid range.
+  /// The displayScale that was specified when the `STUTextFrame` instance was initialized,
+  /// or 0 if the specified value was `nil` or outside the valid range.
   CGFloat displayScale NS_SWIFT_NAME(displayScaleOrZero);
   /// The scale factor that was applied to shrink the text to fit the text frame's size. This value
   /// is always between 0 (exclusive) and 1 (inclusive). It only can be less than 1 if the
-  /// @c STUTextFrameOptions.minimumTextScaleFactor was less than 1.
+  /// `STUTextFrameOptions.minimumTextScaleFactor` was less than 1.
   CGFloat textScaleFactor;
   /// The minimum X value of the layout bounds of all text lines in the coordinate system of the
   /// (scaled) text frame, including the space of any horizontal paragraph insets.
@@ -87,7 +87,7 @@ typedef struct STUTextFrameData
   /// assumed for a label's intrinsic content height.
   float lastLineHeightBelowBaselineWithMinimalSpacing;
   size_t _dataSize;
-  /// The attributed string of the @c STUShapedString from which this text frame was created.
+  /// The attributed string of the `STUShapedString` from which this text frame was created.
   NSAttributedString *__unsafe_unretained __nullable originalAttributedString;
   _Atomic(CFAttributedStringRef) _truncatedAttributedString;
   _Atomic(const STUTextBackgroundSegment *) _backgroundSegments;
@@ -113,7 +113,7 @@ typedef NS_ENUM(uint8_t, STUParagraphAlignment) {
   STUParagraphAlignmentCenter = 4,
 };
 
-/// Contains layout information for a single paragraph in a @c STUTextFrame.
+/// Contains layout information for a single paragraph in a `STUTextFrame`.
 ///
 /// Text paragraphs are separated by any of the following characters (grapheme clusters):
 /// `"\r"`, `"\n"`, `"\r\n"`,`"\u2029"`
@@ -123,22 +123,22 @@ typedef struct NS_REFINED_FOR_SWIFT STUTextFrameParagraph
   int32_t paragraphIndex;
   STUStartEndRangeI32 lineIndexRange;
   int32_t initialLinesEndIndex;
-  /// The paragraph's range in the @c STUTextFrame.originalAttributedString.
+  /// The paragraph's range in the `STUTextFrame.originalAttributedString`.
   ///
   /// This range includes any trailing whitespace of the paragraph, including the paragraph
   /// terminator (unless the paragraph is the last paragraph and has no terminator)
   STUStartEndRangeI32 rangeInOriginalString;
-  /// The subrange of the @c rangeInOriginalString that was replaced by a truncation token, or the
+  /// The subrange of the `rangeInOriginalString` that was replaced by a truncation token, or the
   /// empty range with `start = end = rangeInOriginalString.end` if the paragraph was not truncated.
   ///
-  /// @note If the range in the original string replaced with a truncation token spans multiple
-  ///       paragraphs, only the first paragraph will have a truncation token. The other
-  ///       paragraphs will have no text lines.
+  /// > Note: If the range in the original string replaced with a truncation token spans multiple
+  /// > paragraphs, only the first paragraph will have a truncation token. The other
+  /// > paragraphs will have no text lines.
   ///
-  /// @note If the last line of the paragraph is not truncated but contains a truncation token
-  ///       because the following text from the next paragraph was removed during truncation,
-  ///       this range will only contain the last line's trailing whitespace, including
-  ///       the paragraph terminator.
+  /// > Note: If the last line of the paragraph is not truncated but contains a truncation token
+  /// > because the following text from the next paragraph was removed during truncation,
+  /// > this range will only contain the last line's trailing whitespace, including
+  /// > the paragraph terminator.
   STUStartEndRangeI32 excisedRangeInOriginalString;
   /// The range in the text frame's truncated string corresponding to the paragraph's text.
   STUStartEndRangeI32 rangeInTruncatedString;
@@ -155,10 +155,10 @@ typedef struct NS_REFINED_FOR_SWIFT STUTextFrameParagraph
   uint8_t paragraphTerminatorInOriginalStringLength : 2 NS_SWIFT_NAME(paragraphTerminatorInOriginalStringUTF16Length);
   bool isIndented : 1;
   /// The truncation token in the last line of this paragraph,
-  /// or @c nil if the paragraph is not truncated.
+  /// or `nil` if the paragraph is not truncated.
   ///
-  /// @note If @c excisedStringRangeIsContinuationFromLastParagraph, the paragraph has no text lines
-  ///       and no truncation token even though @c excisedRangeInOriginalString is not empty.
+  /// > Note: If `excisedStringRangeIsContinuationFromLastParagraph`, the paragraph has no text lines
+  /// > and no truncation token even though `excisedRangeInOriginalString` is not empty.
   NSAttributedString *__unsafe_unretained __nullable truncationToken;
   CGFloat initialLinesLeftIndent;
   CGFloat initialLinesRightIndent;
@@ -166,27 +166,27 @@ typedef struct NS_REFINED_FOR_SWIFT STUTextFrameParagraph
   CGFloat nonInitialLinesRightIndent;
 } STUTextFrameParagraph;
 
-/// @pre @c data must be a pointer to a valid @c STUTextFrameData instance owned by a text frame.
-///       Passing in a pointer to a copy of the original instance or to a manually created instance
-///       will lead to undefined behaviour.
+/// `data` must be a pointer to a valid `STUTextFrameData` instance owned by a text frame.
+/// Passing in a pointer to a copy of the original instance or to a manually created instance
+/// will lead to undefined behaviour.
 static STU_INLINE NS_REFINED_FOR_SWIFT const STUTextFrameParagraph *__nonnull
 STUTextFrameDataGetParagraphs(const STUTextFrameData *__nonnull data)
 {
   return (const STUTextFrameParagraph *)((const STUTextFrameLine *)(data + 1));
 }
 
-/// @pre @c data must be a pointer to a valid @c STUTextFrameData instance owned by a text frame.
-///       Passing in a pointer to a copy of the original instance or to a manually created instance
-///       will lead to undefined behaviour.
+/// `data` must be a pointer to a valid `STUTextFrameData` instance owned by a text frame.
+/// Passing in a pointer to a copy of the original instance or to a manually created instance
+/// will lead to undefined behaviour.
 static STU_INLINE NS_REFINED_FOR_SWIFT const STUTextFrameLine *__nonnull
 STUTextFrameDataGetLines(const STUTextFrameData *__nonnull data)
 {
   return (const STUTextFrameLine *)(STUTextFrameDataGetParagraphs(data) + data->paragraphCount);
 }
 
-/// @pre @c line must be a pointer to a valid @c STUTextFrameLine instance owned by a text frame.
-///       Passing in a pointer to a copy of the original instance or to a manually created instance
-///       will lead to undefined behaviour.
+/// `line` must be a pointer to a valid `STUTextFrameLine` instance owned by a text frame.
+/// Passing in a pointer to a copy of the original instance or to a manually created instance
+/// will lead to undefined behaviour.
 static STU_INLINE NS_REFINED_FOR_SWIFT const STUTextFrameParagraph *__nonnull
 STUTextFrameLineGetParagraph(const STUTextFrameLine *__nonnull line)
 {
@@ -194,10 +194,10 @@ STUTextFrameLineGetParagraph(const STUTextFrameLine *__nonnull line)
   return lastPara + (line->paragraphIndex - lastPara->paragraphIndex);
 }
 
-/// @pre @c para must be a pointer to a valid @c STUTextFrameParagraph instance owned by a text
-///       frame.
-///       Passing in a pointer to a copy of the original instance or to a manually created instance
-///       will lead to undefined behaviour.
+/// `para` must be a pointer to a valid `STUTextFrameParagraph` instance owned by a text
+/// frame.
+/// Passing in a pointer to a copy of the original instance or to a manually created instance
+/// will lead to undefined behaviour.
 //  (This precondition is currently unnecessary, but may be needed in the future.)
 static STU_INLINE NS_REFINED_FOR_SWIFT int32_t
 STUTextFrameParagraphGetStartIndexOfTruncationTokenInTruncatedString(const STUTextFrameParagraph *__nonnull para)

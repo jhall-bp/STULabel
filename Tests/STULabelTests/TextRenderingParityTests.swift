@@ -122,6 +122,33 @@ struct TextRenderingParityTests {
     }
   }
 
+  @Test(arguments: ["abcdefghijklmno", "אבגדהוזחטיכלמנס", "abc אבגדהוז xyz"])
+  func highlightedPartialDrawMatchesExplicitColorRuns(_ text: String) throws {
+    let attributed = NSMutableAttributedString(string: text, attributes: [
+      .font: UIFont.systemFont(ofSize: 19), .foregroundColor: UIColor.black, .kern: 0, .ligature: 0,
+    ])
+    let frame = STUTextFrame(STUShapedString(attributed), size: size, displayScale: 1)
+    let highlight = NSRange(5..<9)
+    let options = STUTextFrame.DrawingOptions()
+    options.highlightRange = STUTextRange(range: highlight, type: .rangeInOriginalString)
+    options.highlightStyle = STUTextHighlightStyle { $0.textColor = .red }
+    attributed.addAttribute(.foregroundColor, value: UIColor.red, range: highlight)
+    let reference = STUTextFrame(STUShapedString(attributed), size: size, displayScale: 1)
+    let selection = NSRange(2..<13)
+    let range = frame.range(forRangeInOriginalString: selection)
+    let expected = reference.range(forRangeInOriginalString: selection)
+    #expect(
+      frame.rects(for: range, frameOrigin: .zero).bounds
+        == reference.rects(for: expected, frameOrigin: .zero).bounds)
+    let actualPixels = try pixels {
+      frame.draw(range: range, in: $0, contextBaseCTM_d: 1, pixelAlignBaselines: false, options: options)
+    }
+    let expectedPixels = try pixels {
+      reference.draw(range: expected, in: $0, contextBaseCTM_d: 1, pixelAlignBaselines: false)
+    }
+    #expect(actualPixels == expectedPixels)
+  }
+
   @Test(arguments: FontTransform.allCases)
   func partialLigatureHighlightPreservesTransformedGlyphs(transform: FontTransform) throws {
     let font = try #require(UIFont(name: "HoeflerText-Regular", size: 28))

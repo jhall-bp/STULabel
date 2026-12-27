@@ -301,10 +301,11 @@ TextFrame::~TextFrame()
     discard((__bridge_transfer NSAttributedString *)ts); // Releases the string.
   }
   if (flags & STUTextFrameIsTruncated) {
-    for (const TextFrameParagraph &para : paragraphs().reversed()) {
-      if (para.truncationToken) {
-        decrementRefCount(para.truncationToken);
-      }
+    // Each token belongs to the last line of a visible paragraph.
+    for (Int32 i = lineCount; i > 0;) {
+      const auto &para = paragraphs()[lines()[i - 1].paragraphIndex];
+      if (para.truncationToken) decrementRefCount(para.truncationToken);
+      i = para.lineIndexRange().start;
     }
   }
   for (const TextFrameLine &line : lines().reversed()) {

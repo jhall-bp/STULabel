@@ -5,9 +5,12 @@
 
 namespace stu_label {
 
-void LabelRenderTask::destroyAndDeallocateNonPrerenderTask()
+void LabelRenderTask::destroyAndDeallocate()
 {
   switch (type_) {
+  case Type::prerender:
+    down_cast<LabelPrerenderer *>(this)->~LabelPrerenderer();
+    break;
   case Type::textShapingAndLayoutAndRender:
     down_cast<LabelTextShapingAndLayoutAndRenderTask *>(this)->~LabelTextShapingAndLayoutAndRenderTask();
     break;
@@ -29,9 +32,7 @@ void LabelRenderTask::abandonedByLabel(LabelLayer &label)
     STU_DEBUG_ASSERT(label_ == &label);
     label_ = nullptr;
     cancel();
-    if (releaseReferenceAndReturnTrueIfItWasTheLast(Referers::layerOrPrerenderer)) {
-      destroyAndDeallocateNonPrerenderTask();
-    }
+    releaseReference(Referers::layerOrPrerenderer);
   } else {
     down_cast<LabelPrerenderer &>(*this).deregisterWaitingLabelLayer(label);
   }
@@ -40,9 +41,13 @@ void LabelRenderTask::abandonedByLabel(LabelLayer &label)
 void LabelTextShapingAndLayoutAndRenderTask ::createShapedString(const STUCancellationFlag *__nullable cancellationFlag)
 {
   const auto create = ^{
-    NSAttributedString *const attributedString = labelDefaultFont_
-        ? attributedStringByAddingMissingLabelDefaults(attributedString_, [&] { return labelDefaultFont_; })
-        : attributedString_;
+    // Layers already supply resolved attributes. A prerenderer keeps the caller's original text.
+    NSAttributedString *__unsafe_unretained const source = attributedString_;
+    NSAttributedString *const attributedString = type_ == Type::prerender
+        ? attributedStringByAddingMissingLabelDefaults(source, [&] {
+            return [UIFont preferredFontForTextStyle:UIFontTextStyleBody compatibleWithTraitCollection:traitCollection_];
+          })
+        : source;
     shapedString_ =
         STUShapedStringCreate(nil, attributedString, params_.defaultBaseWritingDirection, cancellationFlag);
   };
@@ -97,7 +102,8 @@ void LabelRenderTask::renderImageInCurrentTraitCollection(const STUCancellationF
                                          allowExtendedRGBBitmapFormat_,
                                          true,
                                          cancellationFlag);
-  if (renderInfo_.mode != LabelRenderMode::tiledSublayer) {
+  // Measuring glyph bounds can take long enough for the request to be cancelled.
+  if (renderInfo_.mode != LabelRenderMode::tiledSublayer && !renderingIsCancelled_) {
     image_ = createLabelTextFrameImage(textFrame_, renderInfo_, params_, cancellationFlag);
   }
 }
@@ -110,7 +116,7 @@ void LabelTextShapingAndLayoutAndRenderTask::run(void *taskPointer)
     LabelLayoutAndRenderTask::run(&task);
     return;
   }
-  task.taskStoppedAfterBeingCancelled();
+  task.releaseReference(Referers::task);
 }
 
 void LabelLayoutAndRenderTask::run(void *taskPointer)
@@ -124,7 +130,7 @@ void LabelLayoutAndRenderTask::run(void *taskPointer)
     LabelRenderTask::run(&task);
     return;
   }
-  task.taskStoppedAfterBeingCancelled();
+  task.releaseReference(Referers::task);
 }
 
 void LabelRenderTask::run(void *taskPointer)
@@ -137,18 +143,7 @@ void LabelRenderTask::run(void *taskPointer)
       return;
     }
   }
-  task.taskStoppedAfterBeingCancelled();
-}
-
-void LabelRenderTask::taskStoppedAfterBeingCancelled()
-{
-  if (releaseReferenceAndReturnTrueIfItWasTheLast(Referers::task)) {
-    if (type_ != Type::prerender) {
-      destroyAndDeallocateNonPrerenderTask();
-    } else {
-      down_cast<LabelPrerenderer &>(*this).destroyAndDeallocate();
-    }
-  }
+  task.releaseReference(Referers::task);
 }
 
 } // namespace stu_label

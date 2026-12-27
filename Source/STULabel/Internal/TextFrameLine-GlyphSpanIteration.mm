@@ -208,7 +208,23 @@ ShouldStop TextFrameLine::forEachStyledGlyphSpan(
       };
       x = 0;
       const Int lastRunIndex = endRunIndex - (endGlyphIndex <= 0);
-      for (Int i = 0; i <= lastRunIndex; ++i) {
+      Int first = 0;
+      Int limit = lastRunIndex + 1;
+      if (styleOverride && !_tokenCTLine && limit > 1) {
+        // Only the widths of earlier runs affect the selection. Check both
+        // visual ends since source ranges can be out of order in bidi text.
+        const auto overlaps = [&](GlyphRunRef run) {
+          return styleOverride->drawnRangeInOriginalString.overlaps(Range<Int32>(run.stringRange()));
+        };
+        while (first < limit) {
+          const GlyphRunRef run = runs[first];
+          if (overlaps(run)) break;
+          x += run.typographicWidth();
+          ++first;
+        }
+        while (limit > first && !overlaps(runs[limit - 1])) --limit;
+      }
+      for (Int i = first; i < limit; ++i) {
         const GlyphRunRef run = runs[i];
         const Range<Int32> runStringRange = Range<Int32>(run.stringRange());
         if (i != endRunIndex) {
@@ -443,6 +459,34 @@ forEachStyledGlyphSpanSubspan(StyledGlyphSpan &span,
     return {};
 
   GlyphStringRanges glyphRanges{GlyphSpan{run, {0, runGlyphCount}, unchecked}, runStringRange.end, run.status()};
+
+  // Whole glyph boundaries split a monotone run into at most three visible spans.
+  // Keep Core Text's widths for the prefix and each span, including clipped runs.
+  if (const auto drawn = glyphRanges.wholeGlyphsForStringRange(drawnRange)) {
+    const auto highlighted = glyphRanges.wholeGlyphsForStringRange(overrideRange);
+    if (highlighted) {
+      const Range<Int> selected = drawn->intersection(glyphIndexRange);
+      if (selected.isEmpty()) return {};
+      if (glyphIndexRange.start < selected.start) {
+        const GlyphSpan prefix{run, {glyphIndexRange.start, selected.start}, unchecked};
+        minX = min(minX + prefix.typographicWidth(), maxX);
+      }
+      for (Int i = selected.start; i < selected.end;) {
+        const bool isHighlighted = highlighted->contains(i);
+        const Int end = isHighlighted ? min(selected.end, highlighted->end)
+                      : i < highlighted->start ? min(selected.end, highlighted->start) : selected.end;
+        span.glyphSpan = GlyphSpan{run, {i, end}, unchecked};
+        const Float64 nextX = end == glyphIndexRange.end ? maxX : min(minX + span.glyphSpan.typographicWidth(), maxX);
+        if (const auto *style = isHighlighted ? overrideStyle : nonOverrideStyle) {
+          span.stringRange = Range<Int32>{glyphRanges[i].convexHull(glyphRanges[end - 1])};
+          if (const auto result = body(span, *style, Range{minX, nextX})) return result;
+        }
+        i = end;
+        minX = nextX;
+      }
+      return {};
+    }
+  }
 
   const int maxLigatureInnerOffsetCount = 15;
   Array<Range<Int>, Fixed, maxLigatureInnerOffsetCount + 1> graphemeClusterStringRanges;

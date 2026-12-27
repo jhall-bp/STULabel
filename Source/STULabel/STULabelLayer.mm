@@ -5,7 +5,6 @@
 
 #import "STULabelDrawingBlock-Internal.hpp"
 #import "STULabelLayoutInfo-Internal.hpp"
-#import "STULabelPrerenderer-Internal.hpp"
 #import "STUTextFrameOptions-Internal.hpp"
 #import "STUTextFrame-Internal.hpp"
 #import "STUTextLink-Internal.hpp"
@@ -402,13 +401,6 @@ private:
 public:
   bool isAttributed() const { return string_ == nil && attributedString_ != nil; }
 
-  static bool firstCharacterHasExplicitFont(NSAttributedString *__unsafe_unretained attributedString)
-  {
-    return attributedString.length != 0 && [attributedString attribute:NSFontAttributeName
-                                                               atIndex:0
-                                                        effectiveRange:nil] != nil;
-  }
-
   NSString *text() const { return string_ ?: (attributedString_ ? attributedString_.string : @""); }
   void setText(NSString *__unsafe_unretained __nullable string)
   {
@@ -564,29 +556,22 @@ public:
     updateAttributedStringIfNecessary();
     return attributedString_ ?: stu_emptyAttributedString();
   }
-  void setAttributedText(NSAttributedString *__unsafe_unretained attributedString)
-  {
-    setAttributedText(attributedString, firstCharacterHasExplicitFont(attributedString));
-  }
-  void setAttributedTextPreservingFontProvenance(NSAttributedString *__unsafe_unretained attributedString)
-  {
-    setAttributedText(attributedString, fontIsExplicit_);
-  }
-
-private:
-  void setAttributedText(NSAttributedString *__unsafe_unretained attributedString, bool fontIsExplicit)
+  void setAttributedText(NSAttributedString *__unsafe_unretained attributedString, bool preserveFontProvenance = false)
   {
     // The same immutable input can replace edits that have not yet been materialized.
     if (attributedString == attributedString_ && (attributedString || stringIsEmpty_) && !invalidatedStringAttributes_)
       return;
     attributedString_ = [attributedString copy];
     stringIsEmpty_ = attributedString_ == nil || attributedString_.length == 0;
+    const bool fontIsExplicit =
+        preserveFontProvenance ? fontIsExplicit_ : firstCharacterHasExplicitFont(attributedString_);
     clearStringProperties();
     fontIsExplicit_ = fontIsExplicit;
     addMissingDefaultTextAttributes();
     invalidateShapedString();
   }
 
+private:
   STU_NO_INLINE
   void clearStringProperties()
   {
@@ -814,12 +799,8 @@ private:
       measuringTextFrame_ = nil;
       measuringTextFrameInfo_ = LabelTextFrameInfo::empty;
     } else {
-      if (!shapedString_) {
-        updateAttributedStringIfNecessary();
-        shapedString_ = STUShapedStringCreate(nil, attributedString_, params_.defaultBaseWritingDirection, nullptr);
-      }
       measuringTextFrame_ = STUTextFrameCreateWithShapedString(
-          shapedString_, innerSize, params_.displayScale(), textFrameOptions_);
+          shapedText().unretained, innerSize, params_.displayScale(), textFrameOptions_);
       measuringTextFrameInfo_ =
           labelTextFrameInfo(textFrameRef(measuringTextFrame_), params_.verticalAlignment, params_.displayScale());
     }
@@ -900,13 +881,8 @@ private:
       if (!textFrameInfoIsValidForCurrentSize_ || !textFrame_) {
         if (task_ && task_->tryCopyLayoutInfoTo(*this))
           return;
-        if (!shapedString_) {
-          updateAttributedStringIfNecessary();
-          shapedString_ = [[STUShapedString alloc] initWithAttributedString:attributedString_
-                                                defaultBaseWritingDirection:params_.defaultBaseWritingDirection];
-        }
         textFrame_ = STUTextFrameCreateWithShapedString(
-            shapedString_, params_.maxTextFrameSize(), params_.displayScale(), textFrameOptions_);
+            shapedText().unretained, params_.maxTextFrameSize(), params_.displayScale(), textFrameOptions_);
       }
       textFrameInfo_ = labelTextFrameInfo(textFrameRef(textFrame_), params_.verticalAlignment, params_.displayScale());
       textFrameInfoIsValidForCurrentSize_ = true;
@@ -1280,7 +1256,7 @@ public:
         didUsePrerenderedResult = true;
       } else {
         task_ = &prerenderer;
-        prerenderer.registerWaitingLabelLayer(*this);
+        prerenderer.registerWaitingLabelLayer(*this, stuPrerenderer);
         if (!displaysAsynchronously_)
           [self setNeedsDisplay];
       }
@@ -2113,16 +2089,14 @@ void LabelRenderTask::finish_onMainThread(void *taskPointer)
     if (LabelLayer *const label = task.label_) {
       assignTaskTo(*label);
     }
-    task.destroyAndDeallocateNonPrerenderTask();
+    task.destroyAndDeallocate();
   } else {
     auto &prerender = down_cast<LabelPrerenderer &>(task);
     while (Optional<LabelLayer &> const optLabel = prerender.popLabelFromWaitingSet()) {
       assignTaskTo(*optLabel);
     }
     prerender.releaseLayoutAfterRendering();
-    if (prerender.releaseReferenceAndReturnTrueIfItWasTheLast(Referers::task)) {
-      prerender.destroyAndDeallocate();
-    }
+    prerender.releaseReference(Referers::task);
   }
 }
 
@@ -2304,7 +2278,7 @@ STU_REENABLE_CLANG_WARNING
 }
 - (void)stu_setAttributedTextAfterAdjustingFonts:(nullable NSAttributedString *)attributedString
 {
-  impl.setAttributedTextPreservingFontProvenance(attributedString);
+  impl.setAttributedText(attributedString, /* preserveFontProvenance */ true);
 }
 
 - (NSString *)text

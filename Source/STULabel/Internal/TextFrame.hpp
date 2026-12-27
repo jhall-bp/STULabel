@@ -261,10 +261,8 @@ struct TextFrame : STUTextFrameData {
 
   const TextFrameParagraph& paragraph(TextFrameIndex) const;
 
-  // Defined in LineSpan.mm
-  TempArray<TextLineSpan> lineSpans(STUTextFrameRange range,
-                                    Optional<FunctionRef<bool(const TextStyle&)>> = none)
-                             const;
+  // Defined in TextLineSpan.mm
+  TempArray<TextLineSpan> lineSpans(STUTextFrameRange range) const;
 
   STU_INLINE
   const TextStyle& firstNonTokenTextStyleForLineAtIndex(Int lineIndex) const;
@@ -358,6 +356,13 @@ struct TextFrameParagraph : STUTextFrameParagraph {
     const Range<Int32> range = Base::excisedRangeInOriginalString;
     STU_ASSUME_REGULAR_INDEX_RANGE(range);
     return range;
+  }
+
+  const TextFrameParagraph& lastParagraphOfExcision() const;
+
+  // Returns the frame's end iterator if no further line is visible.
+  const TextFrameParagraph* __nonnull nextParagraphWithLines() const {
+    return &lastParagraphOfExcision() + 1;
   }
 
   STU_INLINE
@@ -950,15 +955,22 @@ ArrayRef<const TextFrameParagraph> TextFrame::paragraphs() const {
           paragraphCount, unchecked};
 };
 
+inline const TextFrameParagraph& TextFrameParagraph::lastParagraphOfExcision() const {
+  if (!excisedStringRangeIsContinuedInNextParagraph) return *this;
+  // Continuation paragraphs have no lines. The next visible line (or the end
+  // of the frame) therefore tells us where the entire excision ends.
+  const auto& frame = textFrame();
+  const Int32 nextLine = lineIndexRange().end;
+  const Int32 nextParagraph = nextLine < frame.lineCount ? frame.lines()[nextLine].paragraphIndex
+                                                        : frame.paragraphCount;
+  return frame.paragraphs()[nextParagraph - 1];
+}
+
 inline const TextFrameParagraph& TextFrame::paragraph(TextFrameIndex index) const {
-  const auto* para = &paragraphs()[lines()[sign_cast(index.lineIndex)].paragraphIndex];
-  while (para->rangeInTruncatedString.end < index.indexInTruncatedString) {
-    STU_ASSERT(!para->isLastParagraph);
-    // The index points to the trailing whitespace of the last paragraph of a multi-paragraph
-    // truncation.
-    ++para;
-  }
-  return *para;
+  const auto& para = paragraphs()[lines()[sign_cast(index.lineIndex)].paragraphIndex];
+  // Only the last paragraph of a multi-paragraph truncation can have trailing whitespace.
+  return para.rangeInTruncatedString.end < index.indexInTruncatedString
+       ? para.lastParagraphOfExcision() : para;
 }
 
 STU_INLINE

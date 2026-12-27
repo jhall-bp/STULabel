@@ -15,7 +15,7 @@ struct TextFrameOptions;
 class TextFrameLayouter {
 public:
   TextFrameLayouter(const ShapedString&, Range<Int32> stringRange,
-                    STUDefaultTextAlignment defaultTextAlignment,
+                    const TextFrameOptions&,
                     const STUCancellationFlag* cancellationFlag);
 
   ~TextFrameLayouter();
@@ -283,7 +283,7 @@ private:
     bool stringRangeIsFullString;
 
     static InitData create(const ShapedString&, Range<Int32> stringRange,
-                           STUDefaultTextAlignment defaultTextAlignment,
+                           const TextFrameOptions&,
                            Optional<const STUCancellationFlag&> cancellationFlag);
   };
   explicit TextFrameLayouter(InitData init);

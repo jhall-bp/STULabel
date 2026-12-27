@@ -30,10 +30,18 @@ auto TextFrame::rangeOfGraphemeClusterClosestTo(Point<Float64> point,
   }
   const Optional<DisplayScale> displayScale = DisplayScale::create(displayScaleValue);
 
+  const auto lines = this->lines();
+  const auto hitOnLine = [&](const TextFrameLine &line) {
+    auto result = line.rangeOfGraphemeClusterAtXOffset(point.x - origin.x - line.originX);
+    result.bounds += line.origin(TextFrameOrigin{origin}, displayScale);
+    result.bounds *= this->textScaleFactor;
+    return result;
+  };
+  if (lines.count() == 1 && lines[0].width != 0) return hitOnLine(lines[0]);
+
   const Float64 e = displayScale ? displayScale->inverseValue_f64() : 0.5;
   Range<Int> lineIndexRange =
       verticalSearchTable().indexRange(narrow_cast<Range<Float32>>(point.y - origin.y + Range{-e, e}));
-  const auto lines = this->lines();
   if (lineIndexRange.isEmpty()) {
     if (lineIndexRange.start > 0) {
       lineIndexRange.end = lineIndexRange.start;
@@ -91,11 +99,45 @@ auto TextFrame::rangeOfGraphemeClusterClosestTo(Point<Float64> point,
     }
   }
 
-  const TextFrameLine &line = lines[closestLineIndex];
-  auto result = line.rangeOfGraphemeClusterAtXOffset(point.x - origin.x - line.originX);
-  result.bounds += line.origin(TextFrameOrigin{origin}, displayScale);
-  result.bounds *= this->textScaleFactor;
-  return result;
+  return hitOnLine(lines[closestLineIndex]);
+}
+
+struct GlyphAtX {
+  Int index;
+  Optional<Float64> exactOrigin;
+};
+
+static GlyphAtX glyphAtX(const StyledGlyphSpan &span, Float64 startX, Float64 x)
+{
+  const GlyphSpan glyphs = span.glyphSpan;
+  const Int last = glyphs.count() - 1;
+  const auto run = glyphs.run();
+  if (last >= 24 && !(run.status() & (kCTRunStatusNonMonotonic | kCTRunStatusHasNonIdentityMatrix))) {
+    // Positions are cheap to scan, but can differ from typographic offsets.
+    // Stop at non-increasing origins and verify the candidate below.
+    if (const auto *positions = CTRunGetPositionsPtr(run.ctRun())) {
+      const auto *p = positions + glyphs.glyphRange().start;
+      const Float64 offset = x - startX + p[0].x;
+      Int i = 0;
+      while (i < last && p[i].x < p[i + 1].x && p[i + 1].x <= offset) ++i;
+      if (i > 0 && (i == last || p[i + 1].x > offset) &&
+          !CFAttributedStringGetAttribute((__bridge CFAttributedStringRef)span.attributedString,
+                                          span.stringRange.start, (__bridge CFStringRef)NSKernAttributeName, nullptr)) {
+        // Near a boundary retain the original order of floating-point additions.
+        constexpr Float64 tolerance = 1 / 1024.;
+        const Float64 left = startX + glyphs[{0, i}].typographicWidth();
+        if (left + tolerance < x && (i == last || x + tolerance < left + glyphs[{i, Count{1}}].typographicWidth())) {
+          return {i, none};
+        }
+      }
+    }
+  }
+  for (Int i = 0; i < last; ++i) {
+    const auto endX = startX + glyphs[{i, Count{1}}].typographicWidth();
+    if (x < endX) return {i, startX};
+    startX = endX;
+  }
+  return {last, startX};
 }
 
 auto TextFrameLine::rangeOfGraphemeClusterAtXOffset(Float64 xOffset) const -> TextFrame::GraphemeClusterRange
@@ -130,17 +172,7 @@ auto TextFrameLine::rangeOfGraphemeClusterAtXOffset(Float64 xOffset) const -> Te
           return stop;
         }
 
-        Int glyphIndex = 0;
-        Float64 glyphXOffset = spanXOffset.start;
-        {
-          const Int lastGlyphIndex = glyphSpan.count() - 1;
-          for (Float64 nextGlyphXOffset; glyphIndex < lastGlyphIndex; ++glyphIndex, glyphXOffset = nextGlyphXOffset) {
-            nextGlyphXOffset = glyphXOffset + glyphSpan[{glyphIndex, Count{1}}].typographicWidth();
-            if (xOffset < nextGlyphXOffset)
-              break;
-          }
-        }
-
+        const auto [glyphIndex, exactOrigin] = glyphAtX(span, spanXOffset.start, xOffset);
         Range<Int> stringRange = span.glyphSpan[{glyphIndex, glyphIndex + 1}].stringRange();
 
         const auto string = NSStringRef{span.attributedString.string};
@@ -163,6 +195,13 @@ auto TextFrameLine::rangeOfGraphemeClusterAtXOffset(Float64 xOffset) const -> Te
           Array<CGFloat, Fixed, maxInnerOffsetCount> ligatureInnerOffsets;
           if (span.glyphSpan.copyInnerCaretOffsetsForLigatureGlyphAtIndex(
                   glyphIndex, ligatureInnerOffsets[{0, graphemeClusterCount - 1}])) {
+            // A rounding difference here can switch sides at a ligature caret.
+            Float64 glyphXOffset = exactOrigin ? *exactOrigin : spanXOffset.start;
+            if (!exactOrigin) {
+              for (Int i = 0; i < glyphIndex; ++i) {
+                glyphXOffset += glyphSpan[{i, Count{1}}].typographicWidth();
+              }
+            }
             const Float64 innerOffset = xOffset - glyphXOffset;
             Int i = 0;
             for (; i < graphemeClusterCount - 1; ++i) {

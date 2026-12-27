@@ -6,9 +6,9 @@
 
 STU_ASSUME_NONNULL_AND_STRONG_BEGIN
 
-/// Enables native, non-editable text selection for @c STULabel.
+/// Enables native, non-editable text selection for `STULabel`.
 ///
-/// The text exposed through @c UITextInput is the label's currently displayed, possibly
+/// The text exposed through `UITextInput` is the label's currently displayed, possibly
 /// truncated string. Editing operations are not supported.
 STU_EXPORT
 @interface STULabel (UITextInput) <UITextInput>

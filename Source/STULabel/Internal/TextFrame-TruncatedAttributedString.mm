@@ -20,51 +20,51 @@ NSDictionary<NSString *, id> *__nullable TextFrame::attributesAt(TextFrameIndex 
   }
 }
 
-static NSAttributedString *__nonnull creatTextFrameTruncatedAttributedString(const TextFrame &textFrame)
+static NSAttributedString *__nonnull createTruncatedAttributedString(const TextFrame &textFrame)
     NS_RETURNS_RETAINED
 {
-  Range<Int32> rangeInOriginalString = textFrame.rangeInOriginalString();
-  ArrayRef<const TextFrameParagraph> paras = textFrame.paragraphs();
-  for (Int i = paras.count(); i > 0; --i) {
-    auto &para = paras[i - 1];
-    if (!Range{para.rangeInTruncatedString}.isEmpty()) {
-      paras = paras[{0, i}];
-      rangeInOriginalString.end = para.rangeInOriginalString.end;
-      break;
+  const auto range = textFrame.rangeInOriginalString();
+  NSAttributedString *__unsafe_unretained const source = textFrame.originalAttributedString;
+  if (!(textFrame.flags & STUTextFrameIsTruncated)) {
+    return [source attributedSubstringFromRange:NSRange(range)];
+  }
+
+  const auto paras = textFrame.paragraphs();
+  const auto &last = paras[$ - 1];
+  const auto &tail = paras[textFrame.lines()[$ - 1].paragraphIndex];
+  const Int32 end = last.rangeInOriginalString.end;
+  const Range<Int32> gap{tail.excisedRangeInOriginalString().start, last.excisedRangeInOriginalString().end};
+
+  // Copy and edit ordinary labels. For a large final excision, copy only the
+  // retained prefix and suffix so the hidden text and its styles stay untouched.
+  constexpr Int32 largeExcisionLength = 12 * 1024;
+  const bool omitTail = tail.truncationToken && gap.count() >= largeExcisionLength;
+  const Int32 copyEnd = omitTail ? gap.start : end;
+  NSMutableAttributedString *const result =
+      textFrame.rangeInOriginalStringIsFullString && copyEnd == range.end
+      ? [source mutableCopy]
+      : [[source attributedSubstringFromRange:NSRange(Range{range.start, copyEnd})] mutableCopy];
+
+  const auto *const limit = omitTail ? &tail : paras.end();
+  for (auto *p = paras.begin(); p < limit; ++p) {
+    if (!p->truncationToken && p->excisedRangeInOriginalString().isEmpty()) continue;
+    const auto &final = p->lastParagraphOfExcision();
+    const Int32 length = final.excisedRangeInOriginalString().end - p->excisedRangeInOriginalString().start;
+    const NSRange edit{sign_cast(p->rangeOfTruncationTokenInTruncatedString().start), sign_cast(length)};
+    if (p->truncationToken) {
+      [result replaceCharactersInRange:edit withAttributedString:p->truncationToken];
+    } else {
+      [result deleteCharactersInRange:edit];
+    }
+    p = &final;
+  }
+  if (omitTail) {
+    [result appendAttributedString:tail.truncationToken];
+    if (gap.end < end) {
+      [result appendAttributedString:[source attributedSubstringFromRange:NSRange(Range{gap.end, end})]];
     }
   }
-  NSMutableAttributedString *mutableString;
-  if (textFrame.rangeInOriginalStringIsFullString && rangeInOriginalString == textFrame.rangeInOriginalString()) {
-    mutableString = [textFrame.originalAttributedString mutableCopy];
-  } else {
-    NSAttributedString *const substring =
-        [textFrame.originalAttributedString attributedSubstringFromRange:NSRange(rangeInOriginalString)];
-    if (!(textFrame.flags & STUTextFrameIsTruncated)) {
-      return substring;
-    }
-    mutableString = [substring mutableCopy];
-  }
-  for (auto para = paras.begin(), end = paras.end(); para < end; ++para) {
-    NSAttributedString *__unsafe_unretained const token = para->truncationToken;
-    const Int32 index = para->rangeOfTruncationTokenInTruncatedString().start;
-    const Int32 excisionStartInOriginalString = para->excisedRangeInOriginalString().start;
-    while (para->excisedStringRangeIsContinuedInNextParagraph && para + 1 < end) {
-      ++para;
-    }
-    const Int32 excisionEndInOriginalString = para->excisedRangeInOriginalString().end;
-    const Int32 excisionLength = excisionEndInOriginalString - excisionStartInOriginalString;
-    if (excisionLength) {
-      const NSRange range{sign_cast(index), sign_cast(excisionLength)};
-      if (token) {
-        [mutableString replaceCharactersInRange:range withAttributedString:token];
-      } else {
-        [mutableString deleteCharactersInRange:range];
-      }
-    } else if (token) {
-      [mutableString insertAttributedString:token atIndex:sign_cast(index)];
-    }
-  }
-  return [mutableString copy];
+  return [result copy];
 }
 
 Unretained<NSAttributedString * __nonnull> TextFrame::truncatedAttributedString() const
@@ -79,7 +79,7 @@ Unretained<NSAttributedString * __nonnull> TextFrame::truncatedAttributedString(
   }
   CFAttributedStringRef expected = nil;
   CFAttributedStringRef retained =
-      (__bridge_retained CFAttributedStringRef)creatTextFrameTruncatedAttributedString(*this);
+      (__bridge_retained CFAttributedStringRef)createTruncatedAttributedString(*this);
   if (atomic_compare_exchange_strong_explicit(
           pAttributedString, &expected, retained, memory_order_release, memory_order_acquire)) {
     return (__bridge NSAttributedString *)retained;

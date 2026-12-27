@@ -22,6 +22,18 @@ struct ReviewWorkload {
 @Suite(.enabled(if: ProcessInfo.processInfo.environment["STU_LAYOUT_BENCHMARKS"] == "1"))
 struct ReviewBenchmarks {
   @Test func libraryChanges() throws {
+    try measure { _ in reviewLayoutWorkloads() + reviewRenderWorkloads() + reviewUIWorkloads() }
+  }
+
+  @Test func textOperations() throws {
+    try measure { reviewTextWorkloads(roundsIncludingWarmup: $0) }
+  }
+
+  @Test func textInteraction() throws {
+    try measure { _ in reviewInteractionWorkloads() }
+  }
+
+  private func measure(_ makeWorkloads: (Int) -> [ReviewWorkload]) throws {
     #if DEBUG
     Issue.record("Review benchmarks require a Release build.")
     #else
@@ -38,8 +50,8 @@ struct ReviewBenchmarks {
     let end = DispatchTime.now().uptimeNanoseconds
     #expect(width > 0)
 
-    let workloads = reviewLayoutWorkloads() + reviewRenderWorkloads() + reviewUIWorkloads()
     let rounds = 9
+    let workloads = makeWorkloads(rounds + 1)
     var times = [[Double]](repeating: [], count: workloads.count)
     var cpuTimes = times
     var checksums = [[Int]](repeating: [], count: workloads.count)

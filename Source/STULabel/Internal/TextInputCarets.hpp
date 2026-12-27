@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 #include <numeric>
+#include <span>
 #include <vector>
 
 namespace stu_label {
@@ -306,17 +307,41 @@ public:
     return *(right - 1);
   }
 
+  // When storage order follows the line direction, two searches delimit
+  // all possible visual stops. A bidi selection can have disjoint intervals.
+  std::span<const TextInputCaret> visualCandidates(NSUInteger start, NSUInteger end) const {
+    const std::span<const TextInputCaret> stops{visual};
+    if (!logicalOrder_.empty() || stops.size() < 32) return stops;
+    const size_t first = start <= visual[visualIndexInStorageOrder(0)].index ? 0 : lowerBound(start);
+    const size_t limit = end >= visual[visualIndexInStorageOrder(stops.size() - 1)].index
+                       ? stops.size() : lowerBound(end + 1);
+    return stops.subspan(rtl_ ? stops.size() - limit : first, limit - first);
+  }
+
   // For a hit outside a selection, search only its logical stops. The nearest
   // visual edge of a bidi selection need not be either of its storage endpoints.
   const TextInputCaret *closestInRange(CGFloat x, NSUInteger start, NSUInteger end) const {
+    const auto accepts = [&](const TextInputCaret &caret) {
+      return (caret.index != start || caret.supports(UITextStorageDirectionForward)) &&
+             (caret.index != end || caret.supports(UITextStorageDirectionBackward));
+    };
+    const auto stops = visualCandidates(start, end);
+    if (stops.empty()) return nullptr;
+    if (stops.size() < visual.size()) {
+      // Use an edge only when it is strictly closer than its neighbour.
+      // Keep the storage-order search for ties and directional boundaries.
+      const bool left = x <= stops.front().x;
+      const auto &edge = left ? stops.front() : stops.back();
+      if (accepts(edge) && (stops.size() == 1 ||
+          std::abs(edge.x - x) < std::abs(stops[left ? 1 : stops.size() - 2].x - x))) return &edge;
+    }
     const TextInputCaret *best = nullptr;
     CGFloat distance = CGFLOAT_MAX;
     for (size_t i = lowerBound(start); i < visual.size(); ++i) {
       const auto &caret = visual[visualIndexInStorageOrder(i)];
       if (caret.index > end)
         break;
-      if ((caret.index == start && !caret.supports(UITextStorageDirectionForward)) ||
-          (caret.index == end && !caret.supports(UITextStorageDirectionBackward)))
+      if (!accepts(caret))
         continue;
       const CGFloat d = std::abs(caret.x - x);
       if (!best || d < distance || (d == distance && caret.x > best->x)) {

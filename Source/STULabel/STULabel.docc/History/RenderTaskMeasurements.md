@@ -1,3 +1,9 @@
+# Render task cancellation and frame lifetime
+
+Review the November 2026 measurements of cancelled layouts, drawing and cached handoff.
+
+## Overview
+
 Release measurements for review fixes #2 and #5 — 7 November 2026.
 
 The final implementation preserves links before releasing cached text frames, retains the frame needed by tiled drawing, and passes cancellation into asynchronous layout. Link creation and whole-task cancellation are shared. Redundant task release-preference overrides are removed. Rendering-only cancellation remains separate because the label can still reuse a completed layout.
@@ -15,7 +21,7 @@ Cancelled-layout cleanup fell from **92.919 ms to 0.453 ms (−99.51%)**. The pa
 
 There is no consistent slowdown in these normal-path measurements. Linked rendering (+0.20%) and async layout/rendering (+0.31%) track the unchanged control (+0.34%). The +1.27% trait-mismatch result is smaller than its baseline launch variation (18.781–19.788 µs). Treat the apparent handoff improvement as measurement variation, rather than a promised speedup.
 
-The [raw results](2026-11-07-render-task-performance.json) include every sample from the final protocol, both elapsed and thread CPU times, launch medians, environment, and Xcode result-bundle paths.
+The [raw results](https://github.com/jhall-bp/STULabel/blob/b8d4a1c06c0f8225cd77cc1bd62ca6e8ee1995bd/Benchmarks/2026-11-07-render-task-performance.json) include every sample from the final protocol, both elapsed and thread CPU times, launch medians, environment, and Xcode result-bundle paths.
 
 Measurements used Xcode 27.2.0, the STULabel-Release scheme/test plan, arm64 iPhone 18 Pro simulator running iOS 27.0 (24A434), iOS Simulator 27.2 SDK, and code coverage disabled. Thermal state was nominal throughout the recorded launches.
 

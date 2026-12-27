@@ -1,12 +1,10 @@
 // Copyright 2017–2018 Stephan Tolksdorf
 
-#import "STULabel/STULabelPrerenderer-Internal.hpp"
-
+#import "STULabel/STULabelPrerenderer.h"
 #import "STULabel/STUTextFrameOptions-Internal.hpp"
 
 #import "InputClamping.hpp"
 #import "LabelRenderTask.hpp"
-#import "Once.hpp"
 
 namespace stu_label {
 
@@ -17,7 +15,7 @@ class LabelPrerenderer final : public LabelTextShapingAndLayoutAndRenderTask,
   friend LabelPropertiesCRTPBase<LabelPrerenderer>;
 
   bool isFrozen_{};
-  bool stringIsEmpty_;
+  bool stringIsEmpty_{true};
   bool hasShapedString_{};
   bool hasLayoutInfo_{};
   bool fontIsExplicit_{};
@@ -26,31 +24,29 @@ class LabelPrerenderer final : public LabelTextShapingAndLayoutAndRenderTask,
   CGSize size_{};
   UIEdgeInsets contentInsets_{};
 
-  alignas(void*) Byte objcObjectStorage[];
-
-  LabelPrerenderer();
-
-  static STULabelPrerenderer* create(Class prerendererClass) NS_RETURNS_RETAINED;
-
-  friend STULabelPrerenderer* ::STULabelPrerendererAlloc(Class);
-  friend void detail::labelPrerendererObjCObjectWasDestroyed(LabelPrerenderer&);
-  void objcObjectWasDestroyed();
-
-  void destroyAndDeallocate();
+  // The waiting set holds one strong reference, released when its last layer leaves.
+  STULabelPrerenderer* __nullable waitingOwner_{};
 
 public:
+  explicit LabelPrerenderer(UITraitCollection* __unsafe_unretained __nonnull);
+
+  void abandonedByPrerenderer() {
+    cancel();
+    releaseReference(Referers::layerOrPrerenderer);
+  }
+
   struct WaitingLabelSetNode  {
   private:
     friend LabelPrerenderer;
 
-    LabelLayer* nextLabel;
-    LabelLayer* previousLabel;
+    LabelLayer* __nullable nextLabel;
+    LabelLayer* __nullable previousLabel;
 
     // Defined in STULabelLayer.mm
     static WaitingLabelSetNode& get(LabelLayer&);
   };
 
-  void registerWaitingLabelLayer(LabelLayer& label);
+  void registerWaitingLabelLayer(LabelLayer& label, STULabelPrerenderer* __unsafe_unretained __nonnull owner);
 
 private:
 
@@ -95,18 +91,7 @@ public:
 
   bool isFrozen() const { return isFrozen_; }
 
-  void setTraitCollection(UITraitCollection* __unsafe_unretained traitCollection) {
-    checkNotFrozen();
-    traitCollection_ = [traitCollection copy];
-    labelDefaultFont_ = [UIFont preferredFontForTextStyle:UIFontTextStyleBody
-                              compatibleWithTraitCollection:traitCollection_];
-    setDisplayScale(traitCollection.displayScale);
-    setUserInterfaceLayoutDirection(
-      static_cast<UIUserInterfaceLayoutDirection>(traitCollection.layoutDirection));
-    setNeverUsesExtendedRGBBitmapFormat(traitCollection.displayGamut == UIDisplayGamutSRGB);
-  }
-
-  bool renderingTraitsMatch(UITraitCollection* __unsafe_unretained traitCollection) const {
+  bool renderingTraitsMatch(UITraitCollection* __unsafe_unretained __nullable traitCollection) const {
     // The requested raster scale is separate configuration and is imported with the result.
     return [traitCollection_ isEqual:traitCollection];
   }
@@ -128,9 +113,7 @@ public:
     if (attributedString_ == attributedString) return;
     attributedString_ = [attributedString copy];
     stringIsEmpty_ = !attributedString_ || attributedString_.length == 0;
-    fontIsExplicit_ = !stringIsEmpty_ && [attributedString_ attribute:NSFontAttributeName
-                                                              atIndex:0
-                                                       effectiveRange:nil] != nil;
+    fontIsExplicit_ = firstCharacterHasExplicitFont(attributedString_);
     invalidateShapedString();
   }
 
@@ -166,9 +149,7 @@ public:
       const ShapedString& s = *stuShapedString->shapedString;
       attributedString_ = s.attributedString;
       stringIsEmpty_ = s.stringLength == 0;
-      fontIsExplicit_ = !stringIsEmpty_ && [attributedString_ attribute:NSFontAttributeName
-                                                                atIndex:0
-                                                         effectiveRange:nil] != nil;
+      fontIsExplicit_ = firstCharacterHasExplicitFont(attributedString_);
     } else {
       attributedString_ = nil;
       stringIsEmpty_ = true;
@@ -431,3 +412,9 @@ public:
 };
 
 } // stu_label
+
+@interface STULabelPrerenderer () {
+@package
+  stu_label::LabelPrerenderer* prerenderer;
+}
+@end

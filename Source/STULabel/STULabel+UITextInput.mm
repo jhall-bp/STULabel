@@ -280,7 +280,8 @@ static STULabelTextInputRange *selectableRange(STULabelTextInputRange *requested
     return [[STULabelTextInputRange alloc] initWithStart:first end:last];
   };
   const auto &first = frame.paragraph(frame.index(IndexInTruncatedString{start}));
-  for (auto p = &first; p != frame.paragraphs().end() && p->rangeInTruncatedString.start < (NSInteger)end; ++p) {
+  for (auto p = &first; p != frame.paragraphs().end() && p->rangeInTruncatedString.start < (NSInteger)end;
+       p = p->nextParagraphWithLines()) {
     if (!p->truncationTokenLength)
       continue;
     const NSRange token = NSRange(p->rangeOfTruncationTokenInTruncatedString());
@@ -356,8 +357,8 @@ static const STUTextFrameLine *lineForPosition(STULabelDisplayedText *document, 
                                                UITextStorageDirection affinity)
 {
   const auto &frame = stu_label::textFrameRef(document.textFrame);
-  if (frame.lineCount == 0)
-    return nullptr;
+  if (frame.lineCount <= 1)
+    return frame.lineCount ? frame.lines().begin() : nullptr;
   const auto lineIndex = frame.index(stu_label::IndexInTruncatedString{index}).lineIndex;
   const STUTextFrameLine *line = &frame.lines()[lineIndex];
   // A soft wrap shares an offset across lines. After a hard break both
@@ -379,7 +380,7 @@ static const stu_label::TextInputLineCarets &lineCarets(STULabelDisplayedText *d
 {
   if (!document->_carets)
     document->_carets = std::make_unique<stu_label::TextInputCaretCache>();
-  const auto &frameLine = stu_label::textFrameRef(document.textFrame).lines()[line->lineIndex];
+  const auto &frameLine = stu::down_cast<const stu_label::TextFrameLine &>(*line);
   return document->_carets->forLine(frameLine, document.string);
 }
 
@@ -508,8 +509,8 @@ static const STUTextFrameLine *lineClosestToY(STULabelDisplayedText *document, C
 {
   using namespace stu_label;
   const TextFrame &frame = textFrameRef(document.textFrame);
-  if (frame.lineCount == 0)
-    return nullptr;
+  if (frame.lineCount <= 1)
+    return frame.lineCount ? frame.lines().begin() : nullptr;
   const CGPoint origin = document.frameOrigin;
   const CGFloat displayScale = document.displayScale;
   const TextFrameScaleAndDisplayScale scales{frame, displayScale};
@@ -683,7 +684,7 @@ static STULabelTextInputPosition *positionFarthestInDirection(STULabelDisplayedT
   UITextStorageDirection bestAffinity = UITextStorageDirectionForward;
   CGFloat bestX = wantsLeft ? CGFLOAT_MAX : -CGFLOAT_MAX;
   for (const STUTextFrameLine *line = first; line && line <= last; ++line) {
-    const auto &carets = lineCarets(document, line).visual;
+    const auto carets = lineCarets(document, line).visualCandidates(start, end);
     for (size_t i = 0; i < carets.size(); ++i) {
       const auto &caret = carets[wantsLeft ? i : carets.size() - 1 - i];
       if (caret.index < start || caret.index > end)

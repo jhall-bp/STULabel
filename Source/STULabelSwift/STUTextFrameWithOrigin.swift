@@ -106,10 +106,10 @@ public struct STUTextFrameWithOrigin {
   ///
   /// This value is lazily computed and cached.
   ///
-  /// @note This string does NOT contain any hyphens that were automatically during line breaking.
+  /// > Note: This string does NOT contain any hyphens added automatically during line breaking.
   ///
-  /// @note This string contains the text with the original font sizes, even when the text is scaled
-  ///       down when it is drawn, i.e. when `layoutInfo.textScaleFactor < 1`.
+  /// > Note: This string contains the text with the original font sizes, even when the text is scaled
+  /// > down when it is drawn, i.e. when `layoutInfo.textScaleFactor < 1`.
   ///
   @inlinable
   public var truncatedAttributedString: NSAttributedString {

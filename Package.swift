@@ -22,34 +22,8 @@ let package = Package(
   ],
   targets: [
     .target(
-      name: "STULabelNoARC",
-      path: "Source/STULabel",
-      exclude: ["Resources"],
-      sources: [
-        "STULabelPrerenderer-no-ARC.mm",
-      ],
-      publicHeadersPath: "NoARC/include",
-      cSettings: [
-        .headerSearchPath(".."),
-        .headerSearchPath("Internal"),
-        .define("STU_IMPLEMENTATION"),
-        .define("DEBUG", .when(configuration: .debug)),
-        .unsafeFlags(["-fno-objc-arc", "-fmodules"]),
-      ],
-      cxxSettings: [
-        .unsafeFlags(["-fno-objc-arc", "-fno-rtti", "-fcxx-modules"]),
-        .unsafeFlags(
-          ["-fno-exceptions", "-fno-objc-exceptions", "-fno-objc-arc-exceptions", "-UNDEBUG"],
-          .when(configuration: .release)),
-      ],
-    ),
-    .target(
       name: "STULabel",
-      dependencies: ["STULabelNoARC"],
-      exclude: [
-        "STULabel.modulemap",
-        "STULabelPrerenderer-no-ARC.mm",
-      ],
+      exclude: ["STULabel.modulemap"],
       resources: [.process("Resources")],
       publicHeadersPath: ".",
       cSettings: [
