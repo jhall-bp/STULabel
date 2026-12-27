@@ -695,9 +695,6 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
       let prerenderer = self.prerenderer(forIndex: index)
       sizeThatFits = prerenderer.sizeThatFits
       heightForRowPrerenderer = (index, prerenderer)
-      if usesPrefetchRendering {
-        prerenderer.renderAsync(on: DispatchQueue.global(qos: .userInteractive))
-      }
     }
     let insets = ourTableView.cellEdgeInsets
     let height = sizeThatFits.height + insets.top + insets.bottom + cellSeparatorHeight
