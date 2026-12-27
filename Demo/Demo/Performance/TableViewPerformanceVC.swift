@@ -580,10 +580,7 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
     shouldDisplayAsynchronouslyWithProposedValue proposedValue: Bool
   ) -> Bool {
     // The prefetching for the scroll to top animation is inadequate.
-    let value =
-      proposedValue && displaysAsynchronously && !isScrollingToTop
-      && cellReloadContextCounter == 0
-    return value
+    return proposedValue && !isScrollingToTop && cellReloadContextCounter == 0
   }
 
   private var prefetchItems = [Int: AnyObject]()
@@ -743,6 +740,8 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
     case .stuLabel:
       let cell = cell as! STULabelCell
       cell.labelDelegate = self
+      let displaysAsynchronously = self.displaysAsynchronously
+      cell.label.displaysAsynchronously = displaysAsynchronously
       // Prerenderer configuration imports a static color, so apply the dynamic background afterward.
       defer { cell.labelBackgroundColor = labelBackgroundColor }
       if usesPrefetchLayout || usesPrefetchRendering {
@@ -1018,8 +1017,6 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
       super.init(style: style, reuseIdentifier: reuseIdentifier)
       label.textLayoutMode = .textKit
       label.clipsContentToBounds = true
-      // We implement shouldDisplayAsynchronouslyWithProposedValue.
-      label.displaysAsynchronously = true
     }
 
     var labelDelegate: STULabelDelegate? {
@@ -1431,6 +1428,12 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
         self.usesPrefetchLayoutSetting.value = true
       }
       self.updatePrefetchSource()
+    }
+    displaysAsynchronouslySetting.onChange = { [unowned self] in
+      let displaysAsynchronously = self.displaysAsynchronously
+      for case let cell as STULabelCell in self.allCells.allObjects {
+        cell.label.displaysAsynchronously = displaysAsynchronously
+      }
     }
 
     self.updatePrefetchSource()
