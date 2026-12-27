@@ -7,9 +7,9 @@ STU_ASSUME_NONNULL_AND_STRONG_BEGIN
 /// An immutable object containing a text link's attribute value, string location and
 /// associated text rects.
 ///
-/// This library detects links by finding the maximal contiguous @c NSAttributedString subranges
-/// with the same non-null values for the @c NSLinkAttributeName (@c .link) key, with equality
-/// determined by @c isEqual.
+/// This library detects links by finding the maximal contiguous `NSAttributedString` subranges
+/// with the same non-null values for the `NSLinkAttributeName` (`.link`) key, with equality
+/// determined by `isEqual`.
 STU_EXPORT
 @interface STUTextLink : STUTextRectArray
 
@@ -29,15 +29,15 @@ STU_EXPORT
 - (instancetype)initWithTextRectArray:(nullable STUTextRectArray *)textRectArray NS_UNAVAILABLE;
 @end
 
-/// An immutable array of @c STUTextLink objects.
+/// An immutable array of `STUTextLink` objects.
 ///
-/// In @c STUTextLinkArray instances created by a @c STUTextFrame or @c STULabel(Layer)
-/// the @c rangeInTruncatedString and @c rangeInOriginalString string ranges of the links are all
-/// non-empty, the @c rangeInTruncatedString of the links are non-overlapping and the links are
-/// sorted in increasing order of @c rangeInTruncatedString.start.
+/// A text frame, label or label layer orders links by their start in the truncated string.
+/// Each link has a nonempty range in both the original and the truncated string.
+/// The ranges in the truncated string don't overlap.
 ///
-/// This is an abstract base class. Any subclass must override @c count,
-/// @c objectAtIndexedSubscript, @c linkClosestToPoint..., @c linkMatchingAttributeValue....
+/// Subclasses of this abstract class must implement `count`, `objectAtIndexedSubscript:`,
+/// `linkClosestToPoint:maxDistance:` and
+/// `linkMatchingAttributeValue:rangeInOriginalString:rangeInTruncatedString:`.
 STU_EXPORT
 @interface STUTextLinkArray : NSObject <NSCopying, NSFastEnumeration>
 
@@ -48,11 +48,11 @@ STU_EXPORT
 - (nullable STUTextLink *)linkClosestToPoint:(CGPoint)point
                                  maxDistance:(CGFloat)maxDistance NS_SWIFT_NAME(link(closestTo:maxDistance:));
 
-/// Returns the first link with the specified attribute value whose @c rangeInOriginalString
-/// overlaps with the specified @c rangeInOriginalString and whose @c rangeInTruncatedString
-/// overlaps with the specified @c rangeInTruncatedString. If no link is found whose
-/// @c rangeInTruncatedString overlaps with the specified @c rangeInTruncatedString, the first
-/// link that satisfies the other two criteria is returned, or @c nil, if there is no such link.
+/// Returns the first link with the specified attribute value whose `rangeInOriginalString`
+/// overlaps with the specified `rangeInOriginalString` and whose `rangeInTruncatedString`
+/// overlaps with the specified `rangeInTruncatedString`. If no link is found whose
+/// `rangeInTruncatedString` overlaps with the specified `rangeInTruncatedString`, the first
+/// link that satisfies the other two criteria is returned, or `nil`, if there is no such link.
 - (nullable STUTextLink *)linkMatchingAttributeValue:(nullable id)attributeValue
                                rangeInOriginalString:(NSRange)rangeInOriginalString
                               rangeInTruncatedString:(NSRange)rangeInTruncatedString;
@@ -60,11 +60,12 @@ STU_EXPORT
 /// Returns the first link matching the attribute value and string ranges of the specified link.
 ///
 /// Equivalent to
-/// @code
+///
+/// ```swift
 ///   link(matchingAttributeValue: link.linkAttribute,
 ///        rangeInOriginalString: link.rangeInOriginalString,
 ///        rangeInTruncatedString: link.rangeInTruncatedString)
-/// @endcode
+/// ```
 - (nullable STUTextLink *)linkMatchingLink:(nullable STUTextLink *)link;
 
 @property (class, readonly) STUTextLinkArray *emptyArray;

@@ -8,12 +8,11 @@
 STU_ASSUME_NONNULL_AND_STRONG_BEGIN
 
 typedef NS_CLOSED_ENUM(uint8_t, STUTextLayoutMode) {
-  /// @brief The default layout mode.
+  /// The default layout mode.
   ///
-  /// In this mode the layout height of text lines (including line spacing) is calculated as
-  /// follows:
-  /// @code
+  /// The following calculation includes line spacing in the line height.
   ///
+  /// ```text
   /// a = The line’s typographic ascent calculated from the line’s
   ///     font metrics both before and after font substitution.
   /// d = The line’s typographic descent calculated from the line’s
@@ -29,16 +28,14 @@ typedef NS_CLOSED_ENUM(uint8_t, STUTextLayoutMode) {
   /// s = (height - (a + d))/2
   /// heightAboveBaseline = a + s
   /// heightBelowBaseline = d + s
-  ///
-  /// @endcode
+  /// ```
   STUTextLayoutModeDefault = 0,
 
-  /// @brief A layout mode that imitates Text Kit's line layout.
+  /// A layout mode that imitates Text Kit's line layout.
   ///
-  /// In this mode the layout height of text lines (including line spacing) is calculated as
-  /// follows:
-  /// @code
+  /// The following calculation includes line spacing in the line height.
   ///
+  /// ```text
   /// a = The line's typographic ascent calculated from only the
   ///     original font metrics, ignoring font substitution.
   /// d = The line's typographic descent calculated from only the
@@ -54,10 +51,9 @@ typedef NS_CLOSED_ENUM(uint8_t, STUTextLayoutMode) {
   /// heightAboveBaseline = h - d
   /// heightBelowBaseline = d + s
   /// height = heightAboveBaseline + heightBelowBaseline
+  /// ```
   ///
-  /// @endcode
-  ///
-  /// When @c STULabel and @c STULabelLayer calculate layout bounds in this mode they ignore
+  /// When `STULabel` and `STULabelLayer` calculate layout bounds in this mode they ignore
   /// any spacing below the last baseline in excess of the line's leading, i.e. they calculate the
   /// layout bounds as if s = g for the last line.
   STUTextLayoutModeTextKit = 1
@@ -67,9 +63,9 @@ enum
   STUTextLayoutModeBitSize STU_SWIFT_UNAVAILABLE = 1
 };
 
-/// Alignment mode for text paragraphs that have no associated @c NSParagraphStyle attribute
-/// or have a paragraph style attribute whose @c baseWritingDirection property is @c .natural and
-/// whose @c textAlignment property is @c .natural or @c .justified.
+/// Alignment mode for text paragraphs that have no associated `NSParagraphStyle` attribute
+/// or have a paragraph style attribute whose `baseWritingDirection` property is `.natural` and
+/// whose `textAlignment` property is `.natural` or `.justified`.
 typedef NS_CLOSED_ENUM(uint8_t, STUDefaultTextAlignment) {
   STUDefaultTextAlignmentLeft = 0,
   STUDefaultTextAlignmentRight = 1,
@@ -115,10 +111,10 @@ typedef NSRange (^STUTruncationRangeAdjuster)(NSAttributedString *, NSRange full
 
 @class STUTextFrameOptionsBuilder;
 
-/// An immutable class storing @c STUTextFrame layout configuration options.
+/// An immutable class storing `STUTextFrame` layout configuration options.
 ///
-/// Equality for @c STUTextFrameOptions instances is defined as pointer equality.
-/// (There doesn't seem to be a good use case for comparing @c STUTextFrameOptions instances
+/// Equality for `STUTextFrameOptions` instances is defined as pointer equality.
+/// (There doesn't seem to be a good use case for comparing `STUTextFrameOptions` instances
 /// structurally, and we'd have to replace the block properties with object properties if we wanted
 /// to define equality structurally).
 STU_EXPORT
@@ -134,16 +130,16 @@ STU_EXPORT
 
 - (instancetype)copyWithUpdates:(void (^STU_NOESCAPE)(STUTextFrameOptionsBuilder *builder))block;
 
-/// Default value: @c .default
+/// Default value: `.default`
 @property (readonly) STUTextLayoutMode textLayoutMode;
 
-/// Default value: @c (STUDefaultTextAlignment)stu_defaultBaseWritingDirection()
+/// Default value: `(STUDefaultTextAlignment)stu_defaultBaseWritingDirection()`
 @property (readonly) STUDefaultTextAlignment defaultTextAlignment;
 
 /// Default value: 0
 @property (readonly) NSInteger maximumNumberOfLines;
 
-/// Default value: @c .end
+/// Default value: `.end`
 @property (readonly) STULastLineTruncationMode lastLineTruncationMode;
 
 /// If the text frame's last line is truncated, this string will be inserted into the text at
@@ -155,34 +151,34 @@ STU_EXPORT
 /// (ignoring any trailing whitespace) will be copied to the truncation token, without overwriting
 /// any attribute already present in the token.
 ///
-/// Default value: @c nil
+/// Default value: `nil`
 @property (readonly, nullable) NSAttributedString *truncationToken;
 
-/// Default value: @c nil
+/// Default value: `nil`
 @property (readonly, nullable) STUTruncationRangeAdjuster truncationRangeAdjuster;
 
 /// Default value: 1
 @property (readonly) CGFloat minimumTextScaleFactor;
 
-/// Default value: @c .none
+/// Default value: `.none`
 @property (readonly) STUBaselineAdjustment textScalingBaselineAdjustment;
 
-/// Default value: @c nil
+/// Default value: `nil`
 @property (readonly, nullable) STULastHyphenationLocationInRangeFinder lastHyphenationLocationInRangeFinder;
 
 @end
 
-/// Equality for @c STUTextFrameOptionsBuilder instances is defined as pointer equality.
+/// Equality for `STUTextFrameOptionsBuilder` instances is defined as pointer equality.
 STU_EXPORT
 @interface STUTextFrameOptionsBuilder : NSObject
 
 - (instancetype)initWithOptions:(nullable STUTextFrameOptions *)options
     NS_SWIFT_NAME(init(_:)) NS_DESIGNATED_INITIALIZER;
 
-/// Default value: @c .default
+/// Default value: `.default`
 @property (nonatomic) STUTextLayoutMode textLayoutMode;
 
-/// Default value: @c (STUDefaultTextAlignment)stu_defaultBaseWritingDirection()
+/// Default value: `(STUDefaultTextAlignment)stu_defaultBaseWritingDirection()`
 @property (nonatomic) STUDefaultTextAlignment defaultTextAlignment;
 
 /// The maximum number of lines.
@@ -191,7 +187,7 @@ STU_EXPORT
 /// Default value: 0
 @property (nonatomic) NSInteger maximumNumberOfLines;
 
-/// Default value: @c .end
+/// Default value: `.end`
 @property (nonatomic) STULastLineTruncationMode lastLineTruncationMode;
 
 /// If the text frame's last line is truncated, this string will be inserted into the text at
@@ -203,10 +199,10 @@ STU_EXPORT
 /// (ignoring any trailing whitespace) will be copied to the truncation token, without overwriting
 /// any attribute already present in the token.
 ///
-/// Default value: @c nil
+/// Default value: `nil`
 @property (nonatomic, copy, nullable) NSAttributedString *truncationToken;
 
-/// Default value: @c nil
+/// Default value: `nil`
 @property (nonatomic) STUTruncationRangeAdjuster truncationRangeAdjuster;
 
 /// Default value: 1
@@ -215,10 +211,10 @@ STU_EXPORT
 /// Default value: 1/128.0 (May change in the future.)
 @property (nonatomic) CGFloat textScaleFactorStepSize;
 
-/// Default value: @c .none
+/// Default value: `.none`
 @property (nonatomic) STUBaselineAdjustment textScalingBaselineAdjustment;
 
-/// Default value: @c nil
+/// Default value: `nil`
 @property (nonatomic, nullable) STULastHyphenationLocationInRangeFinder lastHyphenationLocationInRangeFinder;
 
 @end

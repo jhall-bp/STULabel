@@ -14,12 +14,11 @@ public enum STUFirstLineOffset: Equatable {
   /// Offset from the top of the paragraph to the vertical center of the first text line's layout
   /// bounds.
   ///
-  /// Definition:
-  /// @code
+  /// ```text
   /// offset = line.baselineY
   ///        + (line.heightBelowBaseline - line.heightAboveBaseline)/2
   ///        - paragraph.minY
-  /// @endcode
+  /// ```
   ///
   /// See the documentation for the `STUTextLayoutMode` cases for a definition of a line's
   /// `heightAboveBaseline` and `heightBelowBaseline`.
@@ -30,10 +29,9 @@ public enum STUFirstLineOffset: Equatable {
   /// Offset from the top of the paragraph to the vertical center above the baseline of the
   /// first text line's (largest) uppercase letters.
   ///
-  /// Definition:
-  /// @code
+  /// ```text
   /// offset = line.baselineY - line.maxCapHeight/2 - paragraph.minY
-  /// @endcode
+  /// ```
   ///
   /// The offset value must be non-negative.
   case offsetOfFirstLineCapHeightCenterFromTop(_: CGFloat)
@@ -41,10 +39,9 @@ public enum STUFirstLineOffset: Equatable {
   /// Offset from the top of the paragraph to the vertical center above the baseline of the first
   /// text line's (largest) lowercase letters.
   ///
-  /// Definition:
-  /// @code
+  /// ```text
   /// offset = line.baselineY - line.maxXHeight/2 - paragraph.minY
-  /// @endcode
+  /// ```
   ///
   /// The offset value must be non-negative.
   case offsetOfFirstLineXHeightCenterFromTop(_: CGFloat)

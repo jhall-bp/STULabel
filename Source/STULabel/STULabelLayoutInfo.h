@@ -37,6 +37,6 @@ typedef struct STULabelLayoutInfo
   CGFloat textScaleFactor;
   /// The label's layer.contentsScale.
   CGFloat displayScale;
-  /// The origin of the label's @c textFrame in the coordinate system of the label.
+  /// The origin of the label's `textFrame` in the coordinate system of the label.
   CGPoint textFrameOrigin;
 } STULabelLayoutInfo;

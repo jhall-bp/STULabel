@@ -40,14 +40,14 @@ STU_EXPORT
 /// Insets applied to the text's typographic bounds. Positive values shrink the drawn background,
 /// and negative values expand it.
 ///
-/// Default value: @c .zero
+/// Default value: `.zero`
 @property (readonly) UIEdgeInsets edgeInsets;
 
 @property (readonly, nullable) UIColor *borderColor;
 
 @property (readonly) CGFloat borderWidth;
 
-/// Can be used to make @c STUBackgroundAttribute objects compare unequal when all other attributes
+/// Can be used to make `STUBackgroundAttribute` objects compare unequal when all other attributes
 /// are equal.
 @property (readonly) NSInteger discriminator;
 
@@ -72,14 +72,14 @@ STU_EXPORT
 /// Insets applied to the text's typographic bounds. Positive values shrink the drawn background,
 /// and negative values expand it.
 ///
-/// Default value: @c .zero
+/// Default value: `.zero`
 @property (nonatomic) UIEdgeInsets edgeInsets;
 
 @property (nonatomic, nullable) UIColor *borderColor;
 
 @property (nonatomic) CGFloat borderWidth;
 
-/// Can be used to make @c STUBackgroundAttribute objects compare unequal when all other properties
+/// Can be used to make `STUBackgroundAttribute` objects compare unequal when all other properties
 /// are equal.
 @property (nonatomic) NSInteger discriminator;
 

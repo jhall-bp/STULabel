@@ -9,10 +9,9 @@
 
 STU_ASSUME_NONNULL_AND_STRONG_BEGIN
 
-/// @note
-///  @c STUCancellationFlag values are NOT reference-counted. You must manually ensure that a
-///  @c STUCancellationFlag instance remains valid and is not moved in memory while it is being
-///  used.
+/// `STUCancellationFlag` values are NOT reference-counted. You must manually ensure that a
+/// `STUCancellationFlag` instance remains valid and is not moved in memory while it is being
+/// used.
 typedef struct STUCancellationFlag {
   _Atomic(bool) isCancelled;
 } STUCancellationFlag;
@@ -24,9 +23,9 @@ static STU_INLINE void STUCancellationFlagSetCancelled(STUCancellationFlag *toke
 
 /// @returns The current value of the cancellation flag.
 ///
-/// @note This function uses a relaxed memory order load, so calling this function does NOT
-///       establish a "happens-before" relationship with a previous call to
-///       @c STUCancellationFlagSetCancelled (unless you add the appropriate fences).
+/// > Note: This function uses a relaxed memory order load, so calling this function does NOT
+/// > establish a "happens-before" relationship with a previous call to
+/// > `STUCancellationFlagSetCancelled` (unless you add the appropriate fences).
 static STU_INLINE __attribute__((warn_unused_result)) bool
 STUCancellationFlagGetValue(const STUCancellationFlag *token) {
   // http://www.open-std.org/jtc1/SC22/WG14/www/docs/dr_459.htm

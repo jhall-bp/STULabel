@@ -28,11 +28,10 @@ STU_EXPORT
 
 @property (readonly, nullable) UIColor *textColor;
 
-/// The stroke width. A non-negative number.
+/// The nonnegative stroke width in points.
 ///
-/// @note In contrast to the way values for the @c NSStrokeWidthAttributeName attribute are handled,
-///       this value will @b not be multiplied by 0.01 the point size of the font and it is never
-///       negative.
+/// This value is independent of font size. `NSStrokeWidthAttributeName` uses a percentage
+/// of the font's point size.
 @property (readonly) CGFloat strokeWidth;
 @property (readonly, nullable) UIColor *strokeColor;
 @property (readonly) bool strokeButDoNotFill;
@@ -71,16 +70,15 @@ STU_EXPORT
 ///
 /// @param strokeWidth The stroke width. A non-negative number.
 /// @param color       The stroke color.
-/// @param doNotFill   Indicates whether the text should be @i only stroked, not filled.
+/// @param doNotFill   Pass `true` to stroke the glyph outlines without filling them.
 - (void)setStrokeWidth:(CGFloat)strokeWidth
                  color:(nullable UIColor *)color
              doNotFill:(bool)doNotFill NS_SWIFT_NAME(setStroke(width:color:doNotFill:));
 
-/// The stroke width. A non-negative number.
+/// The nonnegative stroke width in points.
 ///
-///  @note In contrast to the way values for the @c NSStrokeWidthAttributeName attribute are
-///        handled, the @c strokeWidth` will @b not be multiplied by 0.01 the point size of the font
-///        and it is never negative.
+/// This value is independent of font size. `NSStrokeWidthAttributeName` uses a percentage
+/// of the font's point size.
 @property (nonatomic, readonly) CGFloat strokeWidth;
 
 @property (nonatomic, readonly, nullable) UIColor *strokeColor;
@@ -102,7 +100,7 @@ STU_EXPORT
 
 /// Sets the strikethrough style and color.
 ///
-/// If the style is not 0 (@c .none) and the color null, the strikethrough line(s) have the color of
+/// If the style is not 0 (`.none`) and the color null, the strikethrough line(s) have the color of
 /// the text.
 ///
 /// If the style is 0 and the color non-null or if the color is non-null and has a 0 alpha value,
@@ -116,7 +114,7 @@ STU_EXPORT
 
 /// Sets the shadow offset, blur radius and color.
 ///
-/// If the color is null, the shadow will use the default @c NSShadow color.
+/// If the color is null, the shadow will use the default `NSShadow` color.
 ///
 /// If the color is non-null and has a 0 alpha value, any shadow effect in the highlighted text is
 /// removed.

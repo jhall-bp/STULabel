@@ -12,10 +12,10 @@ typedef NS_ENUM(NSInteger, STUDisplayGamut) {
   STUDisplayGamutP3 = UIDisplayGamutP3
 };
 
-/// Returns the display scale of @c traitCollection.
+/// Returns the display scale of `traitCollection`.
 CGFloat stu_displayScaleForTraitCollection(UITraitCollection *traitCollection);
 
-/// Returns the display gamut of @c traitCollection.
+/// Returns the display gamut of `traitCollection`.
 STUDisplayGamut stu_displayGamutForTraitCollection(UITraitCollection *traitCollection);
 
 STU_EXTERN_C_END

@@ -22,17 +22,17 @@ typedef NS_CLOSED_ENUM(uint8_t, STUFirstOrLastBaseline) {
 /// Returns a constraint that relates the anchor to a position offset from the specified label
 /// baseline by a multiple of the text line height.
 ///
-/// If @c self is an anchor for a baseline of a @c STULabel view, the line height assumed for the
+/// If `self` is an anchor for a baseline of a `STULabel` view, the line height assumed for the
 /// computation is the maximum of the two line heights corresponding to the two involved baseline
 /// anchors. The line height values are calculated like the values returned by
-/// @c STULabel.layoutInfo.
+/// `STULabel.layoutInfo`.
 ///
-/// To constrain @c self to a position above the label baseline, specify a negative multiplier.
+/// To constrain `self` to a position above the label baseline, specify a negative multiplier.
 ///
-/// @note The constant value of the returned layout constraint is calculated from the specified
-///       parameters and content of the involved labels. It will be automatically updated when the
-///       label content changes. Don't set the layout constraint's constant value directly.
-///       If you want to change the offset, set the @c stu_labelSpacingConstraintOffset property.
+/// > Note: The constant value of the returned layout constraint is calculated from the specified
+/// > parameters and content of the involved labels. It will be automatically updated when the
+/// > label content changes. Don't set the layout constraint's constant value directly.
+/// > If you want to change the offset, set the `stu_labelSpacingConstraintOffset` property.
 - (NSLayoutConstraint *)stu_constraintWithRelation:(NSLayoutRelation)relation
                                                 to:(STUFirstOrLastBaseline)baseline
                                                 of:(STULabel *)label
@@ -49,20 +49,20 @@ typedef NS_CLOSED_ENUM(uint8_t, STUFirstOrLastBaseline) {
 /// Returns a constraint that relates the anchor to a position above the specified label baseline,
 /// with a spacing specified as a multiple of the default spacing.
 ///
-/// If @c self is an anchor for a baseline of a @c STULabel view, the default spacing is
+/// If `self` is an anchor for a baseline of a `STULabel` view, the default spacing is
 /// calculated as the sum of the label text line's height above the baseline and the anchor text
-/// line's height below the baseline. If the anchor is not a @c STULabel baseline anchor, the
+/// line's height below the baseline. If the anchor is not a `STULabel` baseline anchor, the
 /// default spacing equals the label text line's height above the baseline. The line height values
-/// are calculated like the values returned by @c STULabel.layoutInfo.
+/// are calculated like the values returned by `STULabel.layoutInfo`.
 ///
-/// - Note: This method is not practical for constraining a @c UILabel baseline to a @c STULabel
+/// - Note: This method is not practical for constraining a `UILabel` baseline to a `STULabel`
 ///         baseline.
 ///
 /// - Note: The constant value of the returned layout constraint is calculated from the specified
 ///         parameters and the content of the involved labels. It will be automatically updated
 ///         when the label content changes. Don't set the layout constraint's constant value
 ///         directly. If you want to change the offset, set the value of the
-///         @c stu_labelSpacingConstraintOffset property.
+///         `stu_labelSpacingConstraintOffset` property.
 - (NSLayoutConstraint *)stu_constraintWithRelation:(NSLayoutRelation)relation
                                    toPositionAbove:(STUFirstOrLastBaseline)baseline
                                                 of:(STULabel *)label
@@ -77,20 +77,20 @@ typedef NS_CLOSED_ENUM(uint8_t, STUFirstOrLastBaseline) {
 /// Returns a constraint that relates the anchor to a position below the specified label baseline,
 /// with a spacing specified as a multiple of the default spacing.
 ///
-/// If @c self is an anchor for a baseline of a @c STULabel view, the default spacing is
+/// If `self` is an anchor for a baseline of a `STULabel` view, the default spacing is
 /// calculated as the sum of the label text line's height below the baseline and the anchor text
-/// line's height above the baseline. If the anchor is not a @c STULabel baseline anchor, the
+/// line's height above the baseline. If the anchor is not a `STULabel` baseline anchor, the
 /// default spacing equals the label text line's height below the baseline. The line height values
-/// are calculated like the values returned by @c STULabel.layoutInfo.
+/// are calculated like the values returned by `STULabel.layoutInfo`.
 ///
-/// - Note: This method is not practical for constraining a @c UILabel baseline to a @c STULabel
+/// - Note: This method is not practical for constraining a `UILabel` baseline to a `STULabel`
 ///         baseline.
 ///
 /// - Note: The constant value of the returned layout constraint is calculated from the specified
 ///         parameters and the content of the involved labels. It will be automatically updated
 ///         when the label content changes. Don't set the layout constraint's constant value
 ///         directly. If you want to change the offset, set the value of the
-///         @c stu_labelSpacingConstraintOffset property.
+///         `stu_labelSpacingConstraintOffset` property.
 - (NSLayoutConstraint *)stu_constraintWithRelation:(NSLayoutRelation)relation
                                    toPositionBelow:(STUFirstOrLastBaseline)baseline
                                                 of:(STULabel *)label
@@ -106,21 +106,21 @@ typedef NS_CLOSED_ENUM(uint8_t, STUFirstOrLastBaseline) {
 
 @interface NSLayoutConstraint (STULabelSpacing)
 
-/// Indicates whether the layout constraint was created with one of the @c STULabelSpacing extension
+/// Indicates whether the layout constraint was created with one of the `STULabelSpacing` extension
 /// methods.
 @property (readonly) bool stu_isLabelSpacingConstraint;
 
 /// The line height or spacing multiplier of a constraint created with one of the
-/// @c STULabelSpacing extension methods.
+/// `STULabelSpacing` extension methods.
 ///
-/// If the constraint was not created with one of @c STULabelSpacing extension methods,
+/// If the constraint was not created with one of `STULabelSpacing` extension methods,
 /// the getter returns 0 and the setter does nothing.
 @property (nonatomic, setter=stu_setLabelSpacingConstraintMultiplier:) CGFloat stu_labelSpacingConstraintMultiplier;
 
 /// The spacing offset of a constraint created with one of the
-/// @c STULabelSpacing extension methods.
+/// `STULabelSpacing` extension methods.
 ///
-/// If the constraint was not created with one of @c STULabelSpacing extension methods,
+/// If the constraint was not created with one of `STULabelSpacing` extension methods,
 /// the getter returns 0 and the setter does nothing.
 @property (nonatomic, setter=stu_setLabelSpacingConstraintOffset:) CGFloat stu_labelSpacingConstraintOffset;
 

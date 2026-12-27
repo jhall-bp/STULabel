@@ -246,7 +246,7 @@ extension STUTextFrame {
   }
 
   /// Equivalent to the other `layoutInfo` overload with `self.displayScale` as the
-  /// `displayScale argument.
+  /// `displayScale` argument.
   @inlinable
   public func layoutInfo(frameOrigin: CGPoint) -> LayoutInfo {
     return layoutInfo(frameOrigin: frameOrigin, displayScaleOrZero: displayScaleOrZero)
