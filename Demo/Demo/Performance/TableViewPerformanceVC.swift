@@ -583,6 +583,7 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
     return proposedValue && !isScrollingToTop && cellReloadContextCounter == 0
   }
 
+  private let prefetchQueue = DispatchQueue(label: "STULabel.demo.prefetch", qos: .userInitiated)
   private var prefetchItems = [Int: AnyObject]()
 
   // The labels share a trait environment that can differ from both the controller and the table.
@@ -645,7 +646,7 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
       guard prefetchItems[index] == nil else { continue }
       let prerenderer = self.prerenderer(forIndex: index)
       if usesPrefetchRendering {
-        prerenderer.renderAsync(on: DispatchQueue.global(qos: .userInitiated))
+        prerenderer.renderAsync(on: prefetchQueue)
         prefetchItems[index] = prerenderer
       } else {
         prefetchItems[index] = PrefetchLayoutItem(prerenderer)
