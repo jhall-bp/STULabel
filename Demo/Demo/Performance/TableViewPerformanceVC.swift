@@ -585,6 +585,9 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
 
   private var prefetchItems = [Int: AnyObject]()
 
+  // The labels share a trait environment that can differ from both the controller and the table.
+  private weak var lastDisplayedLabel: STULabel?
+
   // The work item must not inherit the controller's main-actor isolation.
   private nonisolated final class PrefetchLayoutItem {
     private let prerenderer: STULabelPrerenderer
@@ -611,16 +614,16 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
   }
 
   func prerenderer(forIndex index: Int) -> STULabelPrerenderer {
-    let prerenderer = STULabelPrerenderer(traitCollection: traitCollection)
-    let insets = labelContentInsets
-    let negativeMargin = testCase == .emojicalypse ? 0 : insets.left + insets.right
+    let traits = lastDisplayedLabel?.traitCollection ?? ourTableView.traitCollection
+    let prerenderer = STULabelPrerenderer(traitCollection: traits)
+    let layout = labelLayout
     prerenderer.setWidth(
-      ourTableView.cellContentWidth + negativeMargin, maxHeight: 1000,
-      contentInsets: labelContentInsets)
+      ourTableView.cellContentWidth + 2 * layout.negativeSideMargin, maxHeight: 1000,
+      contentInsets: layout.insets)
     prerenderer.textLayoutMode = .textKit
     prerenderer.clipsContentToBounds = true
     prerenderer.maximumNumberOfLines = 0
-    prerenderer.backgroundColor = labelBackgroundColor?.resolvedColor(with: traitCollection).cgColor
+    prerenderer.backgroundColor = labelBackgroundColor?.resolvedColor(with: traits).cgColor
     let text: NSAttributedString
     switch testCase {
     case .emojicalypse: text = emojiText(index: index)
@@ -708,16 +711,14 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
     return testCase == .emojicalypse ? .systemGroupedBackground : nil
   }
 
-  private var labelContentInsets: UIEdgeInsets {
+  private var labelLayout: (insets: UIEdgeInsets, negativeSideMargin: CGFloat) {
+    let isEmoji = testCase == .emojicalypse
     let sideInset =
-      testCase == .emojicalypse
-      ? lineSpacing
-      : roundToDisplayScale(
-        lineSpacing / 2,
-        displayScale: displayScale)
-    return UIEdgeInsets(
+      isEmoji ? lineSpacing : roundToDisplayScale(lineSpacing / 2, displayScale: displayScale)
+    let insets = UIEdgeInsets(
       top: lineSpacing, left: sideInset,
       bottom: lineSpacing, right: sideInset)
+    return (insets, isEmoji ? 0 : sideInset)
   }
 
   override func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath)
@@ -742,6 +743,8 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
       cell.labelDelegate = self
       let displaysAsynchronously = self.displaysAsynchronously
       cell.label.displaysAsynchronously = displaysAsynchronously
+      let layout = labelLayout
+      cell.labelNegativeSideMargin = layout.negativeSideMargin
       // Prerenderer configuration imports a static color, so apply the dynamic background afterward.
       defer { cell.labelBackgroundColor = labelBackgroundColor }
       if usesPrefetchLayout || usesPrefetchRendering {
@@ -762,15 +765,12 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
           return cell
         }
       }
-      let labelContentInsets = self.labelContentInsets
-      cell.label.contentInsets = labelContentInsets
+      cell.label.contentInsets = layout.insets
       let content: NSAttributedString
       switch testCase {
       case .emojicalypse:
-        cell.labelNegativeSideMargin = 0
         content = emojiText(index: index)
       case .socialMediaChinese, .socialMediaHindi:
-        cell.labelNegativeSideMargin = labelContentInsets.left
         content = SocialMediaCellContent(testCase, index: index).combinedTextForSTULabel
       }
       cell.setContent(content)
@@ -779,7 +779,7 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
       case .emojicalypse:
         let cell = cell as! UILabelCell
         cell.labelBackgroundColor = labelBackgroundColor
-        cell.label.contentInsets = labelContentInsets
+        cell.label.contentInsets = labelLayout.insets
         cell.setContent(emojiText(index: index))
       case .socialMediaChinese, .socialMediaHindi:
         let cell = cell as! UILabelSocialMediaCell
@@ -790,7 +790,7 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
       case .emojicalypse:
         let cell = cell as! UITextViewCell
         cell.labelBackgroundColor = labelBackgroundColor
-        cell.label.contentInsets = labelContentInsets
+        cell.label.contentInsets = labelLayout.insets
         cell.setContent(emojiText(index: index))
       case .socialMediaChinese, .socialMediaHindi:
         let cell = cell as! UITextViewSocialMediaCell
@@ -803,7 +803,7 @@ class TableViewPerformanceVC: UITableViewController, UITableViewDataSourcePrefet
   override func tableView(
     _ tableView: UITableView, willDisplay cell: UITableViewCell, forRowAt indexPath: IndexPath
   ) {
-    //print(indexPath.row, cell.frame.size.height)
+    lastDisplayedLabel = (cell as? STULabelCell)?.label
   }
 
   func cellEdgeInsetsDidChangeTo(_ value: UIEdgeInsets) {
